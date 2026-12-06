@@ -189,15 +189,13 @@ $connectionTitle = New-UiLabel -Text '连接信息' -X 18 -Y 12 -Width 400 -Heig
     -Color $script:colors.Accent -Size 13 -Style ([System.Drawing.FontStyle]::Bold)
 [void]$connectionCard.Controls.Add($connectionTitle)
 
-$repoText = if ([string]::IsNullOrWhiteSpace($env:REPO_INPUT)) { '未配置' } else { $env:REPO_INPUT }
-$branchText = if ([string]::IsNullOrWhiteSpace($env:BRANCH)) { 'main' } else { $env:BRANCH }
 $sourceText = if ([string]::IsNullOrWhiteSpace($env:SOURCE_DIR)) { '未配置' } else { $env:SOURCE_DIR }
 if ($sourceText.Length -gt 43) {
     $sourceText = '…' + $sourceText.Substring($sourceText.Length - 42)
 }
 
-[void](Add-CardRow -Parent $connectionCard -Caption '目标仓库' -Value $repoText -Y 53)
-[void](Add-CardRow -Parent $connectionCard -Caption '目标分支' -Value $branchText -Y 87 -ValueColor $script:colors.Gold)
+[void](Add-CardRow -Parent $connectionCard -Caption '仓库状态' -Value '已配置 · 地址隐藏' -Y 53 -ValueColor $script:colors.Accent)
+[void](Add-CardRow -Parent $connectionCard -Caption '分支状态' -Value '已配置 · 地址隐藏' -Y 87 -ValueColor $script:colors.Gold)
 [void](Add-CardRow -Parent $connectionCard -Caption '源文件夹' -Value $sourceText -Y 121)
 [void](Add-CardRow -Parent $connectionCard -Caption '传输协议' -Value 'Git HTTPS · Access Token' -Y 155 -ValueColor $script:colors.Accent)
 

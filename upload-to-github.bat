@@ -107,11 +107,11 @@ if not exist "%ASKPASS_FILE%" (
 set "GIT_ASKPASS=%ASKPASS_FILE%"
 set "GIT_TERMINAL_PROMPT=0"
 
->&2 echo Cloning %REMOTE_URL% branch %BRANCH%...
-git -c credential.helper= -c credential.username=x-access-token clone --branch "%BRANCH%" --single-branch -- "%REMOTE_URL%" "%WORK_DIR%"
+>&2 echo Preparing the local copy...
+git -c credential.helper= -c credential.username=x-access-token clone --branch "%BRANCH%" --single-branch -- "%REMOTE_URL%" "%WORK_DIR%" >nul 2>&1
 if errorlevel 1 goto :clone_failed
 
->&2 echo Copying files from "%SOURCE_DIR%"...
+>&2 echo Copying local files...
 rem /E copies files and empty directories; /XD .git avoids nested Git metadata.
 robocopy "%SOURCE_DIR%" "%WORK_DIR%" /E /COPY:DAT /DCOPY:DAT /R:2 /W:1 /XJ /XD .git >nul
 set "ROBOCOPY_CODE=%ERRORLEVEL%"
@@ -131,11 +131,11 @@ if not errorlevel 1 (
 git -C "%WORK_DIR%" -c user.name="github-upload-bot" -c user.email="github-upload-bot@users.noreply.github.com" commit -m "%COMMIT_MESSAGE%"
 if errorlevel 1 goto :git_failed
 
->&2 echo Pushing to %BRANCH%...
-git -C "%WORK_DIR%" -c credential.helper= -c credential.username=x-access-token push origin "HEAD:%BRANCH%"
+>&2 echo Sending changes...
+git -C "%WORK_DIR%" -c credential.helper= -c credential.username=x-access-token push origin "HEAD:%BRANCH%" >nul 2>&1
 if errorlevel 1 goto :push_failed
 
-echo Upload complete: %REMOTE_URL% [%BRANCH%]
+echo Upload complete.
 set "RESULT=0"
 goto :cleanup
 
