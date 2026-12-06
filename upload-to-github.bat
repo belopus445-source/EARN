@@ -19,6 +19,13 @@ rem Paste the token here. Required permissions: Contents read and write.
 set "GITHUB_TOKEN=PASTE_YOUR_GITHUB_TOKEN_HERE"
 rem =========================================================
 
+rem Open the visual dashboard in a separate PowerShell window.
+set "GUI_SCRIPT=%~dp0upload-gui.ps1"
+set "POWERSHELL_EXE=%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe"
+if exist "%GUI_SCRIPT%" if exist "%POWERSHELL_EXE%" (
+    start "" "%POWERSHELL_EXE%" -NoLogo -NoProfile -STA -WindowStyle Hidden -ExecutionPolicy Bypass -File "%GUI_SCRIPT%"
+)
+
 set "WORK_DIR="
 set "ASKPASS_FILE="
 
