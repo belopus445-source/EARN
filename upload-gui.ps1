@@ -347,6 +347,11 @@ $script:roundButton.Add_Click({
 $form.Add_FormClosed({
     $script:animationTimer.Stop()
     $script:stopwatch.Stop()
+
+    $embeddedGuiPath = $env:OLLIE_GUI_FILE
+    if (-not [string]::IsNullOrWhiteSpace($embeddedGuiPath) -and (Test-Path -LiteralPath $embeddedGuiPath)) {
+        Remove-Item -LiteralPath $embeddedGuiPath -Force -ErrorAction SilentlyContinue
+    }
 })
 
 [void][System.Windows.Forms.Application]::Run($form)
