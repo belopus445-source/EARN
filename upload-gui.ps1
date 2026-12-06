@@ -116,7 +116,7 @@ public static class OllieRestartManager
     public struct RmUniqueProcess
     {
         public int ProcessId;
-        public FILETIME ProcessStartTime;
+        public System.Runtime.InteropServices.ComTypes.FILETIME ProcessStartTime;
     }
 
     public enum RmApplicationType
