@@ -1,9 +1,13 @@
-﻿# GUI_BUILD=6
+﻿# GUI_BUILD=7
 param(
     [switch]$CloseTelegram,
-    [switch]$CopySource,
-    [string]$CopyRoot,
-    [string]$CopyDestination
+    [switch]$CreateArchive,
+    [string]$ArchiveRoot,
+    [string]$ArchivePath,
+    [switch]$UploadSftp,
+    [string]$SftpUrl,
+    [string]$SftpUser,
+    [switch]$SftpInsecure
 )
 
 Set-StrictMode -Version Latest
@@ -143,7 +147,47 @@ function Stop-TelegramCompletely {
     Write-Host 'Telegram was closed completely.'
 }
 
-function Copy-SourceFiles {
+function Get-ExcludedRoots {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$Root
+    )
+
+    $source = [IO.Path]::GetFullPath($Root)
+    if ($source.Length -gt 3) {
+        $source = $source.TrimEnd('\')
+    }
+
+    @(
+        @($env:EXCLUDE_DIR_1, $env:EXCLUDE_DIR_2, $env:EXCLUDE_DIR_3, $env:EXCLUDE_DIR_4) |
+            Where-Object { -not [string]::IsNullOrWhiteSpace($_) } |
+            ForEach-Object {
+                $full = [IO.Path]::GetFullPath((Join-Path $source $_))
+                if ($full.Length -gt 3) {
+                    $full = $full.TrimEnd('\')
+                }
+                return $full
+            }
+    )
+}
+
+function Test-IsExcludedPath {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$Path,
+        [object[]]$ExcludedRoots
+    )
+
+    foreach ($excludedRoot in $ExcludedRoots) {
+        if ($Path.Equals($excludedRoot, [StringComparison]::OrdinalIgnoreCase) -or
+            $Path.StartsWith($excludedRoot + '\', [StringComparison]::OrdinalIgnoreCase)) {
+            return $true
+        }
+    }
+    return $false
+}
+
+function New-SourceArchive {
     param(
         [Parameter(Mandatory = $true)]
         [string]$Root,
@@ -155,42 +199,138 @@ function Copy-SourceFiles {
         throw "Source directory does not exist: $Root"
     }
 
-    $source = [IO.Path]::GetFullPath($Root).TrimEnd('\')
-    $destinationRoot = [IO.Path]::GetFullPath($Destination)
-    $excludedRoots = @(
-        @($env:EXCLUDE_DIR_1, $env:EXCLUDE_DIR_2, $env:EXCLUDE_DIR_3, $env:EXCLUDE_DIR_4) |
-            Where-Object { -not [string]::IsNullOrWhiteSpace($_) } |
-            ForEach-Object { [IO.Path]::GetFullPath((Join-Path $source $_)).TrimEnd('\') }
-    )
+    $source = [IO.Path]::GetFullPath($Root)
+    if ($source.Length -gt 3) {
+        $source = $source.TrimEnd('\')
+    }
+    $excludedRoots = @(Get-ExcludedRoots -Root $source)
+    if (Test-Path -LiteralPath $Destination) {
+        Remove-Item -LiteralPath $Destination -Force -ErrorAction Stop
+    }
 
-    $items = @(Get-ChildItem -LiteralPath $source -Force -Recurse -ErrorAction Stop)
-    foreach ($item in $items) {
-        $relative = $item.FullName.Substring($source.Length).TrimStart('\')
-        $parts = $relative -split '\\'
-        $excluded = $false
-        foreach ($excludedRoot in $excludedRoots) {
-            if ($item.FullName.Equals($excludedRoot, [StringComparison]::OrdinalIgnoreCase) -or
-                $item.FullName.StartsWith($excludedRoot + '\', [StringComparison]::OrdinalIgnoreCase)) {
-                $excluded = $true
-                break
+    Add-Type -AssemblyName System.IO.Compression
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+
+    $archiveStream = $null
+    $archive = $null
+    try {
+        $archiveStream = [IO.File]::Open(
+            $Destination,
+            [IO.FileMode]::CreateNew,
+            [IO.FileAccess]::ReadWrite,
+            [IO.FileShare]::None)
+        $archive = [IO.Compression.ZipArchive]::new(
+            $archiveStream,
+            [IO.Compression.ZipArchiveMode]::Create,
+            $false)
+
+        $items = @(Get-ChildItem -LiteralPath $source -Force -Recurse -ErrorAction Stop)
+        foreach ($item in $items) {
+            if (Test-IsExcludedPath -Path $item.FullName -ExcludedRoots $excludedRoots) {
+                continue
+            }
+
+            $relative = $item.FullName.Substring($source.Length).TrimStart('\')
+            $parts = $relative -split '\\'
+            if ($item.Name -eq 'upload-gui.ps1' -or $parts -contains '.git') {
+                continue
+            }
+            $zipName = $relative -replace '\\', '/'
+            if ($item.PSIsContainer) {
+                if (-not $zipName.EndsWith('/')) {
+                    $zipName += '/'
+                }
+                [void]$archive.CreateEntry($zipName)
+                continue
+            }
+
+            $entry = $archive.CreateEntry($zipName, [IO.Compression.CompressionLevel]::Optimal)
+            $inputStream = $null
+            $outputStream = $null
+            try {
+                $inputStream = [IO.File]::OpenRead($item.FullName)
+                $outputStream = $entry.Open()
+                $inputStream.CopyTo($outputStream)
+            }
+            finally {
+                if ($null -ne $outputStream) {
+                    $outputStream.Dispose()
+                }
+                if ($null -ne $inputStream) {
+                    $inputStream.Dispose()
+                }
             }
         }
+    }
+    finally {
+        if ($null -ne $archive) {
+            $archive.Dispose()
+        }
+        if ($null -ne $archiveStream) {
+            $archiveStream.Dispose()
+        }
+    }
+}
 
-        if ($excluded -or
-            $item.Name -eq '.git' -or
-            $item.Name -eq 'upload-gui.ps1' -or
-            $parts -contains '.git') {
-            continue
-        }
+function ConvertTo-CurlConfigValue {
+    param([string]$Value)
 
-        $target = Join-Path $destinationRoot $relative
-        if ($item.PSIsContainer) {
-            [void][IO.Directory]::CreateDirectory($target)
+    return '"' + $Value.Replace('\', '\\').Replace('"', '\"') + '"'
+}
+
+function Invoke-SftpUpload {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$Archive,
+        [Parameter(Mandatory = $true)]
+        [string]$Url,
+        [Parameter(Mandatory = $true)]
+        [string]$User,
+        [switch]$Insecure
+    )
+
+    if (-not (Test-Path -LiteralPath $Archive -PathType Leaf)) {
+        throw "Archive does not exist: $Archive"
+    }
+
+    $curl = Get-Command curl.exe -ErrorAction Stop
+    $password = $env:SERVER_PASSWORD
+    if ([string]::IsNullOrWhiteSpace($password) -or $password -eq 'PASTE_SERVER_PASSWORD_HERE') {
+        $securePassword = Read-Host 'SFTP password' -AsSecureString
+        $passwordPointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($securePassword)
+        try {
+            $password = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($passwordPointer)
         }
-        else {
-            [void][IO.Directory]::CreateDirectory((Split-Path -Parent $target))
-            Copy-Item -LiteralPath $item.FullName -Destination $target -Force -ErrorAction Stop
+        finally {
+            [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($passwordPointer)
         }
+    }
+    if ([string]::IsNullOrWhiteSpace($password)) {
+        throw 'SFTP password was not provided.'
+    }
+
+    $curlConfig = [IO.Path]::GetTempFileName()
+    try {
+        $configLines = @(
+            ('user = ' + (ConvertTo-CurlConfigValue ($User + ':' + $password))),
+            ('upload-file = ' + (ConvertTo-CurlConfigValue $Archive)),
+            ('url = ' + (ConvertTo-CurlConfigValue $Url))
+        )
+        if ($Insecure) {
+            $configLines += 'insecure'
+        }
+        [IO.File]::WriteAllLines($curlConfig, $configLines, [Text.UTF8Encoding]::new($false))
+        $arguments = @('--fail', '--silent', '--show-error', '--config', $curlConfig)
+        & $curl.Source @arguments
+        if ($LASTEXITCODE -ne 0) {
+            throw "SFTP upload failed with curl exit code $LASTEXITCODE"
+        }
+    }
+    finally {
+        if (Test-Path -LiteralPath $curlConfig) {
+            Remove-Item -LiteralPath $curlConfig -Force -ErrorAction SilentlyContinue
+        }
+        $password = $null
     }
 }
 
@@ -199,8 +339,13 @@ if ($CloseTelegram) {
     exit 0
 }
 
-if ($CopySource) {
-    Copy-SourceFiles -Root $CopyRoot -Destination $CopyDestination
+if ($CreateArchive) {
+    New-SourceArchive -Root $ArchiveRoot -Destination $ArchivePath
+    exit 0
+}
+
+if ($UploadSftp) {
+    Invoke-SftpUpload -Archive $ArchivePath -Url $SftpUrl -User $SftpUser -Insecure:$SftpInsecure
     exit 0
 }
 
@@ -319,10 +464,10 @@ if ($sourceText.Length -gt 43) {
     $sourceText = '…' + $sourceText.Substring($sourceText.Length - 42)
 }
 
-[void](Add-CardRow -Parent $connectionCard -Caption '仓库状态' -Value '已配置 · 地址隐藏' -Y 53 -ValueColor $script:colors.Accent)
-[void](Add-CardRow -Parent $connectionCard -Caption '分支状态' -Value '已配置 · 地址隐藏' -Y 87 -ValueColor $script:colors.Gold)
+[void](Add-CardRow -Parent $connectionCard -Caption '服务器状态' -Value '已配置 · 地址隐藏' -Y 53 -ValueColor $script:colors.Accent)
+[void](Add-CardRow -Parent $connectionCard -Caption '上传状态' -Value 'ZIP · 结构保留' -Y 87 -ValueColor $script:colors.Gold)
 [void](Add-CardRow -Parent $connectionCard -Caption '源文件夹' -Value $sourceText -Y 121)
-[void](Add-CardRow -Parent $connectionCard -Caption '传输协议' -Value 'Git HTTPS · Access Token' -Y 155 -ValueColor $script:colors.Accent)
+[void](Add-CardRow -Parent $connectionCard -Caption '传输协议' -Value 'SFTP · ZIP 压缩包' -Y 155 -ValueColor $script:colors.Accent)
 
 $runtimeCard = New-UiPanel -X 504 -Y 120 -Width 452 -Height 218 `
     -BackColor $script:colors.Panel -BorderStyle ([System.Windows.Forms.BorderStyle]::FixedSingle)

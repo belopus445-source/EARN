@@ -4,167 +4,105 @@ setlocal EnableExtensions DisableDelayedExpansion
 rem upload-to-github.bat
 rem Double-click this file after filling in the CONFIGURATION block below.
 rem The GUI is embedded; this BAT can be compiled as a single file.
-rem It closes Telegram completely, copies the configured folder into a GitHub
-rem repository, creates one commit, pushes it to the configured branch, and
-rem pauses before closing.
+rem It creates one ZIP with the source folder structure preserved and uploads
+rem that archive to the configured server over SFTP.
 
 rem ===================== CONFIGURATION =====================
-rem Folder whose contents will be uploaded.
+rem Folder whose contents will be archived.
 set "SOURCE_DIR=C:\PUT\SOURCE\FOLDER\HERE"
 
-rem Optional folders below SOURCE_DIR that must not be copied.
+rem Optional folders below SOURCE_DIR that must not be archived.
 rem Use a relative path from SOURCE_DIR; leave unused entries empty.
 set "EXCLUDE_DIR_1="
 set "EXCLUDE_DIR_2="
 set "EXCLUDE_DIR_3="
 set "EXCLUDE_DIR_4="
 
-rem Use owner/repository or a full HTTPS GitHub URL.
-set "REPO_INPUT=owner/repository"
-rem Every upload goes to this branch; it is created remotely when absent.
-set "BRANCH=bob"
-set "COMMIT_MESSAGE=Upload files from configured folder"
+rem SFTP server settings.
+set "SERVER_HOST=195.170.163.58"
+set "SERVER_PORT=22"
+set "SERVER_USER=root"
+set "SERVER_REMOTE_DIR=/root"
+set "SERVER_ARCHIVE_NAME=source-upload.zip"
 
-rem Paste the token here. Required permissions: Contents read and write.
-set "GITHUB_TOKEN=PASTE_YOUR_GITHUB_TOKEN_HERE"
+rem Leave blank to enter the password through a hidden prompt at upload time.
+rem If filled locally, do not commit this file with the password inside it.
+set "SERVER_PASSWORD="
+
+rem The server host key was not provided. Set 1 for first-run convenience.
+rem For stricter verification, set 0 and configure curl's known-hosts policy.
+set "SERVER_INSECURE=1"
 rem =========================================================
 
-rem The GUI is embedded as compressed Base64 as a first-run bootstrap.
-rem After the first successful push, the BAT loads upload-gui.ps1 from the
-rem cloned GitHub repository and keeps that copy as the source of truth.
 set "POWERSHELL_EXE=%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe"
 set "OLLIE_GUI_FILE=%TEMP%\ollie-gui-%RANDOM%-%RANDOM%.ps1"
 set "OLLIE_GUI_GZ=%TEMP%\ollie-gui-%RANDOM%-%RANDOM%.gz"
-set "OLLIE_GUI_FROM_REMOTE=0"
+set "ARCHIVE_FILE=%TEMP%\server-upload-%RANDOM%-%RANDOM%.zip"
 set "OLLIE_GUI_STARTED=0"
-set "OLLIE_GUI_B64_01=H4sIAAAAAAACA808bW8bR3rf+SumPgLk1uQeX/XmCmdZkm21ki2IcmzDEZwVOZL2vNzl7S4luY4AX+4cx05iu+dDjOalaK65XpDWTu4KJE7sxEB/SivK1qf7C32emdndmd0lRSm4Q41EImefmXne32ZWf3724ifkzIW5q6cuzM3PTI5kOoZrtPMZAv+ueFum39xYyU5bjkeXqUXX4Vkh9szpXG84XbdJgwe+a9rr/MGS4/gpwzPU803b8E3HzmiZTIP6xQY8bvoLTouS4mvU9eARmTd8AMxkZ13XcaeaCL7o0jXqUrtJySTJNXynk8tkplqt4vL1Dsyc8jzaXrWunzPalDSuez5t6xdNu+Vsefppx217B8DOuMYWYJnJ+K7RITcY5tk29TxjHTfMXtVnt5u0g5joy06DkZTXGJjvXhcTGLmbjtlauZKGgr7A1zvlbK9MTDQ2nK18OE3er6CM5kBGxPMN1+92CEWG5FSAg/Y61fV9x/Zgy/P/cLiZc03HhmlMCuFETvQO+9k0QBMk4i+6pk+LDD6kRgKn26ZPypmdTCZ956lOxzKbTDtwW9tYtehrptc1rIZ/3aIeMHyYiaBV0067A19h/jLd9peo3aIosRm6ZnQtP59dMyyPggJmm96G4Xa4GoOcT+YyXQ8AhVqcUL4FSpI+GvyuzMSeK6ieyGQ63VVAlnjUsGiLNC3D88h5yzLpktO1W1xaZILwDxnO3I5rboJNkFXHsciGs0ldWIg94IvF5wvVjCQDPGE8zE87tu86gqH6BY+6i4Zp++RNRTPYPxV0"
-set "OLLIE_GUI_B64_02=yrIYJFA2Z19sDznrPJhM2/xH2ppxAFN6qrsGVlwAm+lS7UQ4+bRlcPRABOFnHT+pMCBnCl4KnIB+ynFBpg1YGuaUIrBlYxWdAwziHtH4dNf1QCsnxQdPP2vYrejxEvVwqeOTpIXeDnl9g1zotOADY+sSXTeRrSfITjRpwel6dNb2qRubyCQUoEDm7E3DMnGptPnz1NikfeYzNe2zwE5G0Qx0O2kIx/TAXCP5i2bL3yB/RyrkzTfJWWqub/j4TQuBbihSdanfde0Ia7Ex5xpuAjjQTRNoAYz5SATMLSF/Brzqhtn0Fg3YuYM/JolNt4g8ntf6YYATdPDfs6DlHY/mSwUC/3EyiqRcCIiAz5JSSQjyzQRLcDUtlRxkTkjL38CkrmX1xUnA6TOm14EgmVeWVATk+LTpg6mjUF2zJWR13mYmlGc/Zzep7U+56x6hcYlRPWCS3mhDVN0AhrJoOUmU7/oU2OaUZRreibS50xZYDmwGIdQnk5w28jNyymhem3YssIwJwh/q4ZB2IvNj5SimNRxQ31Nu19sgaybsyydFo3mm8Ap/f0YYDvpp12kDY1bzlXq9QCrV0QIpj9U1BXYiAVsD2PI4KMloRUuis0ht4nR9y7SpQAVG8qn71cbhR7mmFUhVL60NraFVgI80dFTS0NGYhkoiOm2iiwUGIo8KJKanMWCMNgxYEJKA30kIj2ctGIYMn6zxX0IS0pPB4vMhnPJPCRnG+VcBzgHltbrWl20cCQgt5rrdZoopUAlH9GmK/vVE2rR5IPuwU5fAFA173aKnIZaCm/RC"
-set "OLLIE_GUI_B64_03=3xCM58uAOP4fSK9Sk8RXqQ0WicgMMesokNMQCgsRywpiy4IgIMVj7GRyJ+W0Fn9C0mLaJuY2RE1XiktBStwSKa1JPXIyn0vNkVqWlSuQXCxpwVHIg9a6NsuyyRnIyIN8f9F1mpDDCZmdjJJVBAoeFqUcnTRMC3huXcccwLS7NJYfXNwAdIvnV38OzIYoB0m1WIVl4kXTRuSD3RHZ4DOUDdcw49cEozTMIUOcMd6HSGPmZ1GfWkFSDrwm+azhA9Udn+UKJPxWtHxSjb4fP65JCprtcOQo6sjJfApnNCVyRPD6NMgZVqe/ICUtpvIMMtw/DSJKpM86nh8xgZgesR2fuF3bRtHllFk7KTE7zRcAO6gBSXuILgG2R6jHkVGLmzCbRI6HGjDXChfQ4XMR9A21U1EMmDAA3XgdEfz7CVneoCRAtG1cJxuYLGEdAfF0lfpbFFw5tbtt6rLsn0BSp2Cn91kTTMqwSHODNq/BOpazBelXE2KzR7Y2qA96SqBUAU5ZoEcubUOMhg0hCdukeh86ok8NLNaKDYvSDikugC83PQqVFPiaWqkkpwZZvjL62IEaxnQmhA20a91XdSdrMm8mQZI3wQW5syBuxehARjsaKf7cAcmjlYUr+BsuMOJYqHBNp2u1mM6tUihUIMuBeiW0Lx2cZrDR4tyMN8EwOCYTmKrGW4aXslhOMWnsFRS5m4OoSAMfJLUoWP26iN9hvptfAMEbvgPaCsU6qy5WIrCgAxE1JY4yW+5dcCcUCqeIPAKn74FfxKSoOA90uwaL5oRtS9gD5tTROaI+"
-set "OLLIE_GUI_B64_04=uZosPcF74dpbpgviQoRaDuVmD0rv+RN8NYXJWS+oXq/MnddxG6iBQZdOd0U6waZo+rJrtmftVj73eo6rVbYVUcRw7L+CRLuYS7ebVrdFWziRO8iQlJP5LLU3J2YvTc9fmJm9OjO3dBVy9MRYJWWsmjJW0waHEcb8QEoTE3PeOUD7vHtxA2TQ6BhNms9ehcARWyRhGH1Iz/89mAmXasBoWE7lZhiVOGtg33YUM6Y3TKs1B0MxrRCLBd4SEhAoTFPcppZR3Tauznw220ZxAC6FGhlcFGoxPtWRCoyteqO7yhmUF/vq89Reh3yR0cEcVqQXPPjBEBIRLVr0OhY4xdzrr0ceI1QDhGTVakqgkVWFYa7oTmqAVLGf/UUXllYXKpArPNdirR7X9Fjr57zbQsc+t27D7tOGR8HPOW4iBsS5g/R7F03UdAXZ40Btbtid0uK4wh90LAmIVeDStb4hRU0wwsXiNHF6eBYFKUVOXzf93IFQ3Y7lGK3ietfUO145BZ7rQLHJHZYn1o3T2RTJXhraWeDsOkXPIplR3O2EKpZJ6sBiY86LHGZsZ9FrBcOdCfwlSGYaOOrTcCQvcNBSIjUFhT3SmvkG2oJw9qKoDvZRa1MWyVLMX9FAUpQcbMi0AxOpqGrIMI4p3fqAWX2y46ghW4rmhx39YHIiDhe5xIIWfwzxeItf3SPrNV2z4080sVBkDpJvgg2HdRdLI4xAsQKFVZUggbCuZOXZCNTXJc7os9RoQbqG/4aYzapSqOnrot21aNjUIoeaPQY17Zg0e8Zwrw01u1wCzKGY"
-set "OLLIE_GUI_B64_05=rIzw2byFOeze2I4YgXp6fJzPxhKTDI95lXUzAINKXXRPFrqYRA+7QBn3L4+MYV9FUD/VbKLeD7nAOOQAFayly2OC92ccq3UICuSeDue+aV87xHxGQBW1Z7SmFpDn6FbxgjlvQCHQJ9EMckBW10fDpu2vZC/FBy7HB1gnIT7IWwrSaCoBWfZLgloDnw2zReMbVKrvAth9YI10gBa99f4gExNLdL1rGe4ghGwfu5RBf2UlKzdfDoSemFgwWy2LztM1X0mXLMb3SSYFkY2lNjCYfKQpOrMAiKv4Wx6fd/hRUApWi47JULHpVh4ER7KXNXmm4Gp8Fg4Hk7gsiRCfMvs0ZgKslzpJuNzkp1Gntb+yLruG7XVYOFEXTmUxDgu0cgtm03U8Z80nlw1AjVyYg7yFaQn+QhFrcdYx0SCqoYxkiAse7XOIpqQyAnqq6zu892l6airIOxECLsXquANOt7q/gnmFUklCqtonzpu4PUlfJLn0nzAxcc6xqaL1HUb3wVrP+CNNOZJ285lH1W4+W9bfiG0KhMIVmUmKJjBgRROw3zltuJBzb/XRhFTWiJPGlSxPwApJdz1tsBP7lCevGVaXDtKsdHVh00IuKPmMHrqhQMRNvvu85N+CKFNkvivAjxQvQVQkxcsgMVLkfedyqU6Kou1cGSVvhJgV+faxzXkwLzIRj+t1jsAmYjtge0YN27wyou6eFzzVw0O2Wl0bjI/EmgiNTJRSBysKqXl4XJJXeKQdCB0RpCkqFY2zPBPb60OYFv7kwEEoyb384V7v1q/2P/qc/Pc3ZO+D"
-set "OLLIE_GUI_B64_06=27vPvt59enf3+b/u3ftD752ve/e/yokZrGZcdDwzZovJLRRIrCXYsUSj6VJqi8UQbBifEoPD9Mbcpq2GiScXYq0FY5uduJ9ytiNPLB6ZtvyIOXH+BP13o2lYVJws9rlmIUMFTo0vMG2ZQNbBHmZ8DBK4sQrk7nye4lVUlY7KgohLA20vgDpasCyX8D7IBq8mJpXoBBZSQvsoBeYBVITGMA6mE1ERw4sXJxmh05xTikbz/XBn3/SZ5JN2mktXRESrwrxGuRYgNlKKEKtVhJWmewy2NLfUShU+MMXLD8oQT0G+DnLzuqsDcN397p9e/seXvQfv7T3+PRpR78md3q3PAfFXPzxkRvXl/d2nN3efftF7/OjV3bf2f/X93sd3evee9T77NaOoWkaK6iMBRaMSRZX6QIpkH1guBUznHI6xnRGgDQQJyETZrLoGK05T6D0/Pz83S34KpdnIKCNgdJTpCkpGePLRyJNXawMpYBWRIKAyvEyCNaN8PD90Or7EA/0gTjDq2WUpx7YpC9kYrZNGUqkxbayEdlKrVyLhQYQTePY1F7GS7Arzw2RXkhfUBhibir8mE7TcX6NfvfiXvXu/333x6d4vv8xFoRoFJKiUVLRaGihgUTILER/G7ARVKgl96VsONJd3e0V4wybP4EY59t4b5y8sTbPWO7Y0wft8/MX+rfdffv8kR3ZEx4zEAMkObyBFu4n+MjulqlWDdpKKTu5/bv57jhyXR5ONamUx8GmscufMyMt5Y9iFiylpMcixcrvPHva+e/jy7td7N38JcuTJT673zZ84"
-set "OLLIE_GUI_B64_07=dcxZffxV75Ob+x8+ePXofo75oaoAHCBN7Wjo9N55e++3Xx4OnbHRQeickRTlkMjsffeAB5neZ9+GyMjSYgpfPuLq3Pv33r//6smTiNQzpk/OLi8vNpBUZKXnkWXnGrUZqeV6fRjWZ7Ju1/bNNk33SPXS/3OXJGGvhbQMdEYPXn363v4nv9v75MWPdUasf3Z0VyShnk5U5IT4tp5v+F2PS3+SpKqQLMxIfzjRCVP54dbex9+h8rx8fAe+9D5+e++9O/u/eTKE5aKpDNTldERECvb5p73n9yVEHtyDfEykPMfJ3p13e3c/f/Xk071HXwur1UIe4KKgI4ZPj8IHtmaCD199CC669/xm7w/v5oShHoG2/Y++3v/NH4GjkF5Gi0O6tv/hb1/eud1759nevTuvHnzPSyT8+c7bw1gqahkqQYvycV4upaj2y7e+7d1+tvv0ce+zJ6EsOVmc8P+9+RYf3H367t4H37788NccZyjXdp9/+PL5w71bvwME4emfn7/Xu/Vf+48ev/ziUe/+v+0+fR8Aet//sffwfTmXhgVzgYVA4sbytmo9dBVjNcmUxoZKOn9MJsbrwkHOQmKhZFaudG1cKXrjl8LTZvDjQIjF7A2DZdRO/iCXCi0i9zEuljdsLphjqbBDNqqqY/UCqY5XtNRFDq4oK3isUsHqLW3+kavBsQIZphZK7jigomVeJx3LqLId7hCKX6wcoCvJXSSVoZbR8WjrrMmYk1ZxvncHzCiyQvBwkiHy0rPO7GWkHJZqNakqPqDQUaym/JeylyS1SR4EbjiFCaXS"
-set "OLLIE_GUI_B64_08=BPtPIbc0lkZubWz4tB+q2L9KZRfwJ41g/TXTw8Z+1CEalotsuiYf5pr2otTLlsvBKmcZ1r+cZfVKxLJyVM0PTr7Y+epfLAGLkyGRhtcfzKbF7n8GOwKaFs9xwZypTV2zqc+bnn/FYT53RTgVTeEP4xm/EZTLlvRSGW/d4YdK8KEuPpRL4kOlnpPcC9TfTlvCYokNJPbyOsaWDbrWbXctvM6Gt13l7Mv15Ys60QOns8UuYErOxzTWbcfz2VsHwfNwv6TwkZdX+fsMcgM/67FDI7zUFbzgEDTH18WtacQnfBjepVZhEi8+XOn36pUKCQiHL0XEVuSvQwj8pFce1Nb9UaPH+DDBQ94ouFKfiHPh9frghCat5FNJk66h58IEiWCeTHjWJmdKeEooEVtQMcITfx3C67he0hKMid58SZIiPRPHhKZN8bWLlFyA2um0cXMGFMLNFRLx9n8+WFdcCcErhUKkUUM6OsNgIJqCUAJRVOkhxA5OxHMsw2ON42GlLd29Fq6FXYeLuxvlTh/iM7x2BGvoQpvDZdK0I4Lmp2ER8QVpXyDOY150JYK/lDZ4WUvBOqYkOyqTpac7WuxoeJr5FsEm0T7aYpIERizwi5oLxnYeDxSS/igufiH1trF9KTYfr5WIhYtkVNyNyW5L2Rt3v/o5SApY8sVW0aQjNiXTC9z9lbTpMVw5JL/QLa4cZ5siD+QNtdQlalr45kBqTR+16VLay+J2njg6u9Lxml2IAG0Rv05GqscY1WKvba5kt8Phy9JwtR5deu9QFlyCR/mSXqtANZxGA38X"
-set "OLLIE_GUI_B64_09=NK+RvyUQ6cakG3OLG4ZH5VUGzx7B2eHkGddc81UUIN8YBoW6hEKQEHLRRu+PBil9Mzz23pEvtRm22TZ467UdHiANOn1kcH2m63OYugECsE612g8IY+6y2bwmQm54ET0W8WV3Ir0XEtweF3mdpMNhQqDP8mcccMPpslt77Kw8sKDTluNAHBWL6MuOb1hnEVDYR1ruGbR/b2ByvTNxo8x/VfAX5NprYqtCiBseXELBII80+BsVGWWXRP5zPCKqD4Oj9yv6rVFcpzxvxSOghK8OXsawfAKqmPg7AEl4TDrzcf8mqd/AXE6SG3+tCTSKyq4qgRcpnyACCgkpBd+KRfVVp8DRpix1hc9YSULrsi+QR4+njDIHkbLGpdQ1LuEaQscgiZdiFXcRx6UgChv+lFQhi9bQnKNh5g9iV6ilOXg0kR8YOUSlchxqlcTt7iTHl2jb2aRTvpCKlv46cHJD+e1uFgbTOgRo64DZoYw9JfNXrqAn7X2JMtj8IdQxxcqx0E4WmH2AE+VoKoppPaj92+/vffDVGzbvTBxLIztoN4cuh3eSd58+xnSYNzN2n94Ls+TeN3/qPfiyd/fzXGK1WOM2WpEt8urFR3zdnPznLtTb5Ydht2THrFA5okDSWIAnTLeDE6bdZ/devfjn3ac39/7zU95/5VwVfZ6hucAXhYmiDZ2m8TEP3JBIH8Yo+D0VMAMMn+ymeyt/Y/AGTie2fsR68VCEwPYqbbVo60zXXOTvtLPzTXa0fxX/RM7puflZ1ewOOEZVF9R48Oj7glgcXDZi7lXS3iCIY536"
-set "OLLIE_GUI_B64_10=ukDshdwgb9GCM9Rh/p7KUhf8L7Jfy/wfp7UGUDVIAAA="
+set "RESULT=1"
+set "SERVER_URL=sftp://%SERVER_HOST%:%SERVER_PORT%%SERVER_REMOTE_DIR%/%SERVER_ARCHIVE_NAME%"
 
-set "WORK_DIR="
-set "ASKPASS_FILE="
+rem Embedded GUI/archive helper, split into short lines for Quick Batch Compiler.
+set "OLLIE_GUI_B64_01=H4sIAAAAAAACA808bXMbx3nf8Su2CqbAVcAZAEmRoqqJKL5IbCmTQ1CWZFkjH4EledHhDrk7kFRkziiOFVuy3hq39vgtU6VJo7qV7KQztmzJ1kx/SktQ0qf8hT7P7t7d7t0CBGknrcYmwb3dZ5/3l90H96fHT39ETpyevXj89Ozc1NHRXNvyrVYxR+Df+WDDDhtrF/KTjhfQJerQVXhWSj3zqRXSCb+xZq/T6Fno2+7qhbwYXfS8UP9kwQrXUvBOtx3PatZXwnZqCQ6d9h3daED9FBQcnnUD2uj4NGfkcnUaluuwpBGe8pqUlF+hfmB7LpkD3IMwl5/2fc+faIQwtuDTFepTt0HJUVKoh167kMtNNJvlpcttWDkRBLS17Fx+2WpRUr8chLRlnrHdprcRmDOe3wp2mTvlWxuAeS4X+labXGFo51s0CKxV3DB/0ZzebNA2YmIueXVGZtFg00L/sljAaF337OaF8zoUzFMc3nFv88L4eH3N2yjGy+T9SspoAdSABKHlh502ociQgjpht72Od8LQcwPYcv7v97ZytuG5sIxJIV7Iid5iPxsWiFUi/oxvh7TM5sfUSNPpph2Sam4rl9PvPNFuOzbAtPm2rrXs0FfsoGM59fCyQwNg+CALQasmvVYb/oT1S3QzXKRuk6LEpuiK1XHCYn7FcgIKCphvBGuW3657HZ8p1rFC"
+set "OLLIE_GUI_B64_02=rhPARKEWR5S/IiXRj0a/a1Op5wqqR3K5dmcZkCUBtRzaJA3HCgIy7zg2GGTHbXJpkXHCP+Q4c9u+vQ42QZY9zyFr3jr1ARB7wIGl1wvVTCQDPGE8LE56buh7gqEm2uiCZbsheUPRDPZPnTrhOGwmUDbrnmkNuGoeTKZl/4w2pzzAlB7vrIAVl8BmOtQ4Ei+ecSyOHogg/mziJ3UOyJmCIwQnYB73fJBpHUDDmkoybclaRucAg7hHMj7Z8QPQyqPiQ2CetNxm8niRBgjq4FHSRIeKvL5CTreb8IGxdZGu2sjWI2QrWXTK6wR02g2pn1rIJBShQGbddcuxEZRu/Ry11mmP9UxNewDYyimagW5Hh3BKD+wVUjxjN8M18rekRt54g5yk9upaiH8Z8aQrilR9GnZ8N8FabMy5hpsADnTdBloAYz6STOaWUDwBXnXNbgQYWUgbfxwlLt0g8njR6IUBLjDBf0+DlrcDWqyUCPzHySiTaikiAj5LSiUhyDcTLEFohpYcZE5My1/Boo7j9MRJzDOn7KANcbiogFQE5IW0EYKpo1B9uylkNe8yEyqyn9Pr1A0n/NWA0LTEqBkxyay3IGSvAUNZtDxKlL/NCbDNCce2giO6tZMOWA5sBiE0JEc5beTH5LjVuDTpOWAZ44Q/NOMh40ju+8pRLKt7oL7H/U6wRlZs2JcvSkaLTOEV"
+set "OLLIE_GUI_B64_03=/v6YMBzMGd9rAWOWi7WRkRKpDY2WSHVsxFDmjmfmDsPc6mFQktGakUVngbrE64SO7VKBCowUtfsNH4Yf1WGjRIbMysrAGjoE8xMNHZU0dDSloZKIZmx0scBA5FGJpPQ0NRmjDZssCMnM38oIj2ctGIaskKzwX0IS0pP+4gshnPJPGRmm+VcDzgHlwyNGT7ZxJCC02KtuiymmQCUeMScp+tcjumVzQPZely6CKVruqkNnIJaCmwxi3xCNF6uAOP4fSa82LImvNtxfJCIzxKyjRGYgFJYSlpXEliVBgMZjbOUKx+S0Fn9C0mK7NuY2RE1XyotRStwUKa1NA3KsWNDmSE3HKZRIIZW04CjkQSsdl2XZ5ARk5FFJseB7DcjhhMyOJckqTooelqUcndRtB3juXMYcwHY7NJUfnFkDdMvzyz8BZkOUg6RaQGGZeNl2Eflod0Q2+jxFg0uY8RuCUQbmkDHOGO9jpDHzc2hInSgpB16TYt4Kgep2yHIFEv9VdkIylPx98KAhKWi+zZGjqCPHihrOGErkSOabkyBngE5/SipGSuXZzHh/3YwkkT7pBWHCBGIHxPVC4ndcF0VXUFZtaWK2zhcAO6gFSXuMLgG2J6inkVGLmzibRI7HGjDbjAGY8LkM+obaqSgGLOiDbrqOiP79iCytURIh2rIukzVMlrCOgHi6TMMNCq6cup0W"
+set "OLLIE_GUI_B64_04=9Vn2TyCpU7Aze8AEk7Ic0lijjUsAx/E2IP1qQGwOyMYaDUFPCZQqwCkH9MinLYjRsCEkYevU7EFH8qmOxVq57lDaJuVT4MttqHg99DXDlYqcGuQ5ZPSxfTWM6Uw8N9Ku1VDVnbzNvJk0k7wBLsifBnErRgcy2jJI+SceSB6tLIYQrvnAiAOxwjW8jtNkOrdMoVCBLAfqldi+THCa0UYLs1PBOMPggEygVo03rEADrKCYNLICCm6n06RNPKeInJB0DMIK2AX8GwD4xVMgeSv0QF2hWmflxYVkWnQsgaCEA+ECCKLC7/zsvInhFMpH2HumIyIxWyEJgc8356i7irEBRDCkiCCGF81c8u3WtNssFl4rGDJnJG96rJin7vr49NnJudNT0xenZhcvQkqbGatpxoY0Y8NGf69bRnlGHBkfnw1eBmLn/TNrIKp622rQYv4i+NkUkLQeZcwqv9JhiV0PRhb/DrStzNLGiEmwjZEBw7iMoHryWLcpX5HhdW+Hk/hIvlZj02qMWaJBWJ4NIp1khPwgKpmctbFhj/H3/IULeUX9ZaVNPDiVpjA3rqwxUmUf28qc/mkHikp1bYmc53kLOzbx7YAdo8z7TXSSs6subDhpBRR8hqcm6Rwk83fBGRvtRUHpIAFRDArc0JadnHGZPEmRHxbJirBephtlniOJA80fznuU9r0achjIiViU"
+set "OLLIE_GUI_B64_05=kqWJkmEmWWQqxhSrPAe26FsONxfGSvaA5YSYW2E48hWOCdctMsOm7YMWIUJNj/KsAWJmEI5zaIqP/j/xgWwiVRx8FAFVt19m1AtICRK9eCUxWcYJAhUUmOVZyLp6L+ifuAhu9T9FBgailvsQuSMx72UBVoCUPxGysbj+ggFRiJzAUjdyVtEjZVDN1jKrUcC4BdpfGype1ZYlVqSOicUyPGWApfxqAWxMP2uigYkLzFukVpMlAPp5dahkENzLnkuNDM4CW5k5r9ptYc6wCmq2FPoKsdkt9ZAUktRF8Rlxkl+BXBI9nVyznaZGo4T6R8q0iJcdgUarDE1KjjswR8620pUOujgkwiquMdFqeTWl2pFqbLp42hA1WyoUqjzxqQMKwrVO2c+sd5a5p0s5CIOZPwsR2cCcb2PkQGAx4HLQdiD1Lrz2WiFbN7EtOXlQORU67FKqvNqxzXZQLWB4ikCWG9xNBqRgrtphYQ8UKwj+zG6z/RQUfdp2IFFiSEL+/FIvTBfqs0HirjUYxM4/2scEP8kjKUA1eqY9EVYHj2Z21+c6/FYqshGT6/u0C/6iGAEz9qcRFIEge/rBLmVMUPo8R9epw1xSaLcsJ6UhttvuhBr/F0/wOmH/GfoSNgU45RrRdxVVDc/yJ7M144XJXKvRd0Mgv315ySsqEIw+esjKVedyDxViNENiT1WUeqqP"
+set "OLLIE_GUI_B64_06=PCk5vx5AjVKbSRT13EumetCttrT5XpYHKXSEBqZRiTUzu/3WLqD0tKlPe4LdUnJS8APr1A+XvPJkx3fgrxV79RXL6ai5aZwtskci+IhEt3CgABk1f2IuchdUZAk2+iEjGTrAhg6AzzuIixQ0Zt117xIts/t55j1/mNRYaTTYD4C4hWBfi+NOA6XbIO402FO6HZUMScY9R60VXbIdzczk2OKBmmYDJliqstTBa7XwoAqHTLrZK+WEUBYEG57f5L5lfbw+vfjK9OLFhYl6/cz84lRMUP9qPoJiRPFRAGUhFGAtTV9MAb54cnpxuqAm9YyTCwlC6CHFyU59ZmmBRGALmOjW2Wxe9knnqWLKgmezO1PwuosdCDEQ9mZxwGvXqb9uQ/ponrL8YM1y2GV+AmrJO15fWiymkEnsLuvpZRYOsNlC6EfNHXynFMo6z6F3zQNs9iqMz/iUDrTT1l6FndVXVU7sGA6Vtu176zYkhuI8WVZX7qUyleESbbUxVmJU1PbA5BtsId7P8HxZYU2x0AmY9NGdFXv7xSKza/Rh48zxJaQZpTRAngiu2KyDYBe4kXlqwDAL3W05uCrp4Cp1BxD5nEzMkFmCaZstJhY0KiUlI6yAmnActrAoSaWkgIQEC6+czNNLM2PTbsNrcg3BKknUMUqJtdrBCzIum0K5vGLZ7G6oXA7YBY74vOZtlEXD"
+set "OLLIE_GUI_B64_07=Ef7NtyuUZN1IoP41HzbFCcSxeBOVP3Pob87OLk3OT02zUJu5/ohOMlBZuVwJ4kdBYyEvZj6TNxI18BJcAXhgD3lDL/cv0ZZCrPchgmQr2jOE1K2YRuKKq48zWJZBMLYprX4RYj3uvZJWq0qyXm4HjNZnj8nEaYvUIEjK8gmJ3CCo2ybpEoz2yOYb5WgzGRgpg1WRqJkQ/kLLj7sISTkyq3G1hVBFIR80fLsdjjfwIpopN8cBGxpWfbx6RVeWugBlt9ZgKvG9Nbv+PVQiQxWu3Cch0AEK+G+A1ezW+3CJjIh2mgXLpQ7Z0+qxEhkek1ZPWf6lgVZXK4D5MEA4xFfzFqlB98Z2h0OjJXL4MF+N/oQMjvkQ65YADGojojvjVAcv6QYFUMX9q4fGsG9DUI8nSW44KIDDVdgb7+qrY4L3JzynuQcK5J4Rzn3bvbSH9YyAIdSe0WEjcx592p6zlkEV9Ol2lMmyvoFkGFKBC/mz6YFz6QHWqZAe5C0L0qiWgDz7Jc1aASOF1aKxDlSqJwDsbmCNejBb9O71noLHgasdx/L7IQSJjxvG/RtQVUjNHbvOHh8/ZTebDp2jK+odn8P4fpRJQVxfaRskmHykJSazAPDH+Fsen/N4q6kGK5a9RYH3LITKc4a8UnA1vQqHo0VclkSIT1k9g1clrFcLkGIf5KdJJ1dvZV3yLTdoszYv"
+set "OLLIE_GUI_B64_08=FbCWxTgs0Cqcshu+F3grITlnAWrk9CwmAog4/kIRG2nWMdEgqrGM5Bng13s06UaVnjx7ohN6vLfKZseF/M5HvgVi8zRWxx2w3ur+AuYVSyU7U9U+0c/K7Un6Q5JL7wX8FF3R+jaje3etZ/yRluxLu/nK/Wo3Xy3rb8I2ZYbCFZlJiiawyYom4B3MpOU3FyGx1GuCljWikxnvaNFiSll3PWm11esS9fymn2bp1YUti7mg5DNm7IYiETf47nOSf4uiTJn5rgg/Uj4LUZGUz4HESJn3tVUrI6Qs2tpqo+T1GLMy3z61OQ/mZSbiw+YIR2Adse2zPS+YcPPaIXX3ouCpGTfxDo8Y/fGRWJOgkZMOtwVEIbUA2zGLCo+MXWcnBBmKSiXjLM/E9r0BTAt/8slRKCk8++5299ovXnx8n/zXV2Tn/be3H3+5/ejG9pN/3rn9++47X3bvfFEQK9iNyYIX2ClbzG6hzMTLLNb2WG/4lLoCGE4bxKek5mF6Y2/SZt3GzkgB65S1yTr6j3ubiScWj2xXfsScOH+C/rvesPgdYs/tlVmRU+MAJh0byNrdwxwegwRurAa5O1+neBVVpZOyIOFSX9uLZu0vWFYr+H2TNV5NHFWiE1hIBe2jEpkHUBEbw2EwnYSKFF68OMkJneacUjSa74c7h3bIJJ+104JeERGtGvMa1eEIsUOVBLHh"
+set "OLLIE_GUI_B64_09=mrBSvcdgoLml1obgA1O8Yr8M8Tjk6yC3oLPcB9ftb/7h2b9/3r17c+fB79CIug+vd6/dB8Sff/ceM6rP72w/urr96LPugw+e33jzxS++3fnkevf24+5v32IUDVWRopFDEUWjEkW1kb4UyT6wWomYzjmcYjsjwOg7JSITZbPsW6w41dA7Pzc3O01egtLs0CgjYHSU6QpKRnjy0cSTDw33pYBVRIKA2uAyiWAm+Xhx4HR8kQf6fpxg1LMvY3muS1nIxmidNZLaMNPGWmwnwyO1RHgQ4QSePc1FQJJdYXGQ7ErygkYfY1PxN2SClnpr9POnv965/bvtp/d2fv55IQnVKCBBpaSiQ5W+AhYlsxDxXsxOUKWS0JO+pUhz+V2/CG+7H0+zW4z504uTrFcRD6nB+3zy2Ytrt559+7BAtgiFaIJdqupEspWTWo/YSafUfjQc9x+p6BT+++q/spNjaVmmTUEBBj6NVe6cGUU5byyLr86klbQc5VhAx63ujXvdD+8/u/HlztWfgyh5/lPofvVHTiDzV5980f306ouP7j7/4E6BuaIhMbGPQI39YcQ9ehqdV2cXEJFnj9/b+fVb208/ffZPHzJExkb7IXJC0pK9MuabuzzCdH/7dYyGLCqm7dX9Eslcf/fWnecPHyZEsuNjoBKJ7d5+99mTf+vevMbIrI6MDMLwXN7nNzh6VzRS"
+set "OLLIE_GUI_B64_10=+X/uiyTsjZiWvl7o7vN7N198+pudT59+Xy/EDs7274Mk1PVEJd6HbxuEVtgJuOSPEq36yMJMdIcTnbHX767tfPINs5EH1+GP7ie/3Ll5/cWvHg5gr2gmffVYj4jIve7f6z65IyFy9zYkYiLXOUh2rr/bvXH/+cN7Ox98KSzWiHmAQEFHrJDuhw8MZoYPX3wEvrn75Gr39+8WhJHug7YXH3/54ld/AI5CXpkAhzztxUf/+Oz62913Hu/cvv787re8NsKf7/xyEEtFLUMlaFI+zuskjWo/e/Pr7tuPtx896P72YSxLThYn/H+uvskHtx+9u/P+188+eovjDHXa9pOPnj15b+fabwBBePqnJze71/7zxQcPnn32QffOv2w/ugUTut/+ofveLTmJBoCFyEIgY2MJ29BI7CrGhiVTGhso2/w+KRgvCPs5C4mFkln50vfRlWo3/W1z3QpTtM0V2KsLllA7+YOCdrYI2Qe4WF53uWAOaOcOeEI1NDZSIkOHa4YWyO6lZA3vU2pYtunW77sMHCuRQYqg7I59SlnmdfRYJiXtYLdP/BubfXQlu4ukMtSx2gFtnrQZc3Sl5s3rYEaJFYKHkwyR15wjzF4OVeMabVgqh3epcBSrqf657CVLbZYHkRvWMKFSGWf/KeRWxnTkDo8Nnu9D+foXKeki/ugINl+xAzzRT46GBuVi1PGW"
+set "OLLIE_GUI_B64_11=UGi7C9IhtlwHDnGWYeHLWTZSS1hWTcr4/skXu1j9syVgaTIk0rBF2W44rDkm2hHQdHh+C+ZMXerbDXPODkLxjaALwqkYCn8Yz0QbR75iVqrYqYEfatGHEfGhWhEfaiMFyb1A4e21JCwW2UBmr6Btbbiga51Wx8FuPPwarZx9+Wh0yWFg/MBrb7BvdkrOx7ZWXS8I2esMoufxflnhIy8v8hclyCf3+YDdFuHX36I3J0Sn4qvi69isaS56GH9JW52TeaPC+V7vdFFnAsLx2xZSEPl7FgR+0rsU1DP7/UaPw4MED3mj6Lv6mTgXf28/uprRlXsqadL32wtxgkQwTyY8a5MzJdYnlBBbUjHCq34Twuths2JkGJPqqFUWSs/E/aDtUnyfgyYXoK6eNm7OgEK8uUIiNlQVI7iiFwS/fClEmpxEJ5cXbIqhIJRBFFV6ALGDEwk8xwrYifGg0pa+1C1cC/sWSdrdGGqPnr0H7YhgmEKbYzA67Uhm82uwhPiStC8QFzAveiGZf1Y3eM7QYJ1Ski2VydLTLSN1JzzJfItgkzg32mCSBEac4l2Op6zNIt4kZP1RWvxC6i1r82xqPfaTCMBlMiqaYvKbUvbG3a/5MiQFLPliUAzpbk3J9CJ3f163PIUrn8m/KS46pvMNkQfykzQtiGEjfiWBtqZPzuc058pbSrf6+XbQ6EAEaIn4"
+set "OLLIE_GUI_B64_12=dSxRPcaoJnsf1IX8Zjx8ThoeGkm+Td+mLLhEj4oVc7iGLZoaGvhLpooG+RsCkW5ManpcWLMCKkPpv/oQro4XT/n2SqiiAPnGICiMSChECSEXbfJiqiilb8T33VtyN5vl2i2Ln7m24pujfteObF6P5bwdGRAAOENDvSZhzF2yG5dEyE2+paRGfNmdSC+ciDqIRV4n6XCcEJjT/BmfuOZ1WLseuySPLGjG8TyIowKIueSFlnMSJwr70OWe0bnvFUyut8avVPmvGv6CXHtFbFWKccMbSygY5JE6f1VDTtklk/8cTIjqwWDp+7I9YJRXKc9b8e4n46ujtzw4IQFVzLxgMDsfk85i2r/Jbb/9cjlJbvx9KaBRVHZVGbxI9QgRs5CQSvRXuay+QyVytBpQ5/mKC9nZpuwL5NGDmlHmIDQwzmphnEUYQscgiZdiFXcRB6UgChu+RIYgizbQnJNh5g9yqZe/JGvwTqLYN3KISuUg1CqZL/llOc4bjydCIRVD/56x7Ibya+NYGNSdEKCtA2Z7MnZN5q98Sz9r74uUzS3uQR01Vo6FdrbA7DE5U45qUdSdQb14+9bO+1+87vKTiQM6sqPj5tjl8JPk7UcPMB3mhxnbj27HWXL3qz92737evXG/kIGWOrhNIDIgz59+zOEW5PdosiC8L3ZLdswKlX0KRMcCvOZ6O7rm2n58+/nT"
+set "OLLIE_GUI_B64_13=D7cfXd35j3v8/JVzVZzzDMwFDhQWimNoncanPHBdIn0Qo+ANKmAGGD5Zo32zeKX/Bl47BT9hvXgoQmBrmTabtHmiYy/wl+Wxi012p38RX+87Mzs3rZrdLvenKkCDB4+eX2ZITx/snQhprAf+TsMWY2i/N+CqL2pd7ID/RfYbuf8FEzI5APFYAAA="
 
-if not defined GITHUB_TOKEN (
-    >&2 echo ERROR: GITHUB_TOKEN is empty in the configuration block.
+if not defined SOURCE_DIR (
+    >&2 echo ERROR: SOURCE_DIR is empty.
     set "RESULT=2"
     goto :cleanup
 )
-
-if /I "%GITHUB_TOKEN%"=="PASTE_YOUR_GITHUB_TOKEN_HERE" (
-    >&2 echo ERROR: replace PASTE_YOUR_GITHUB_TOKEN_HERE with the real token.
-    set "RESULT=2"
-    goto :cleanup
-)
-
 if not exist "%SOURCE_DIR%\." (
     >&2 echo ERROR: source directory does not exist: "%SOURCE_DIR%"
     set "RESULT=2"
     goto :cleanup
 )
-
-where git >nul 2>&1
-if errorlevel 1 (
-    >&2 echo ERROR: Git was not found in PATH.
-    set "RESULT=2"
-    goto :cleanup
-)
-
-where robocopy >nul 2>&1
-if errorlevel 1 (
-    >&2 echo ERROR: Robocopy was not found in PATH.
-    set "RESULT=2"
-    goto :cleanup
-)
-
 if not exist "%POWERSHELL_EXE%" (
     >&2 echo ERROR: Windows PowerShell was not found.
     set "RESULT=2"
     goto :cleanup
 )
-
-rem Accept either owner/repository or an HTTPS GitHub URL.
-set "REMOTE_URL=%REPO_INPUT%"
-if /I not "%REMOTE_URL:~0,19%"=="https://github.com/" set "REMOTE_URL=https://github.com/%REPO_INPUT%"
-if /I not "%REMOTE_URL:~-4%"==".git" set "REMOTE_URL=%REMOTE_URL%.git"
-
-if /I not "%REMOTE_URL:~0,19%"=="https://github.com/" (
-    >&2 echo ERROR: repository must be a GitHub HTTPS URL or owner/repository.
-    set "RESULT=2"
-    goto :cleanup
-)
-
-git check-ref-format --branch "%BRANCH%" >nul 2>&1
+where curl.exe >nul 2>&1
 if errorlevel 1 (
-    >&2 echo ERROR: invalid branch name: "%BRANCH%"
+    >&2 echo ERROR: curl.exe was not found in PATH.
+    set "RESULT=2"
+    goto :cleanup
+)
+curl.exe -V | findstr /I "sftp" >nul 2>&1
+if errorlevel 1 (
+    >&2 echo ERROR: installed curl.exe has no SFTP support.
+    set "RESULT=2"
+    goto :cleanup
+)
+if not defined SERVER_HOST (
+    >&2 echo ERROR: SERVER_HOST is empty.
+    set "RESULT=2"
+    goto :cleanup
+)
+if not defined SERVER_USER (
+    >&2 echo ERROR: SERVER_USER is empty.
+    set "RESULT=2"
+    goto :cleanup
+)
+if not defined SERVER_REMOTE_DIR (
+    >&2 echo ERROR: SERVER_REMOTE_DIR is empty.
     set "RESULT=2"
     goto :cleanup
 )
 
-set "WORK_DIR=%TEMP%\github-upload-%RANDOM%-%RANDOM%"
-set "ASKPASS_FILE=%TEMP%\github-upload-askpass-%RANDOM%-%RANDOM%.cmd"
-if exist "%WORK_DIR%" (
-    >&2 echo ERROR: temporary work directory already exists: "%WORK_DIR%"
-    set "RESULT=2"
-    goto :cleanup
-)
-
-rem Git invokes this helper for HTTP credentials. The token stays in the
-rem process environment and is not embedded in the remote URL.
-> "%ASKPASS_FILE%" echo @echo off
->> "%ASKPASS_FILE%" echo setlocal DisableDelayedExpansion
->> "%ASKPASS_FILE%" echo echo(%%~1 ^| findstr /I "Username" ^>nul
->> "%ASKPASS_FILE%" echo if not errorlevel 1 ^(
->> "%ASKPASS_FILE%" echo   echo x-access-token
->> "%ASKPASS_FILE%" echo   exit /b 0
->> "%ASKPASS_FILE%" echo ^)
->> "%ASKPASS_FILE%" echo echo(%%GITHUB_TOKEN%%
-
-if not exist "%ASKPASS_FILE%" (
-    >&2 echo ERROR: could not create the temporary Git credential helper.
-    set "RESULT=2"
-    goto :cleanup
-)
-
-set "GIT_ASKPASS=%ASKPASS_FILE%"
-set "GIT_TERMINAL_PROMPT=0"
-
->&2 echo Preparing the local copy...
-git -c credential.helper= -c credential.username=x-access-token clone --single-branch -- "%REMOTE_URL%" "%WORK_DIR%" >nul 2>&1
-if errorlevel 1 goto :clone_failed
-
-rem Fetch the requested branch when it exists; otherwise create it locally.
-git -C "%WORK_DIR%" fetch origin "refs/heads/%BRANCH%:refs/remotes/origin/%BRANCH%" >nul 2>&1
-if errorlevel 1 goto :create_branch
-
-git -C "%WORK_DIR%" checkout -B "%BRANCH%" "origin/%BRANCH%" >nul 2>&1
-if errorlevel 1 goto :branch_failed
-goto :branch_ready
-
-:create_branch
-git -C "%WORK_DIR%" checkout -b "%BRANCH%" >nul 2>&1
-if errorlevel 1 goto :branch_failed
-
-:branch_ready
->&2 echo Loading the GUI module...
-if exist "%WORK_DIR%\upload-gui.ps1" (
-    findstr /C:"GUI_BUILD=6" "%WORK_DIR%\upload-gui.ps1" >nul 2>&1
-    if not errorlevel 1 set "OLLIE_GUI_FROM_REMOTE=1"
-)
-
-if "%OLLIE_GUI_FROM_REMOTE%"=="1" (
-    copy /Y "%WORK_DIR%\upload-gui.ps1" "%OLLIE_GUI_FILE%" >nul
-    if errorlevel 1 goto :gui_failed
-) else (
-    "%POWERSHELL_EXE%" -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "$encoded = $env:OLLIE_GUI_B64_01 + $env:OLLIE_GUI_B64_02 + $env:OLLIE_GUI_B64_03 + $env:OLLIE_GUI_B64_04 + $env:OLLIE_GUI_B64_05 + $env:OLLIE_GUI_B64_06 + $env:OLLIE_GUI_B64_07 + $env:OLLIE_GUI_B64_08 + $env:OLLIE_GUI_B64_09 + $env:OLLIE_GUI_B64_10; $data = [Convert]::FromBase64String($encoded); [IO.File]::WriteAllBytes($env:OLLIE_GUI_GZ, $data); $inStream = [IO.File]::OpenRead($env:OLLIE_GUI_GZ); $gzip = [IO.Compression.GzipStream]::new($inStream, [IO.Compression.CompressionMode]::Decompress); $output = [IO.File]::Create($env:OLLIE_GUI_FILE); $gzip.CopyTo($output); $output.Close(); $gzip.Close(); $inStream.Close(); Remove-Item -LiteralPath $env:OLLIE_GUI_GZ -Force"
-    if errorlevel 1 goto :gui_failed
-)
+>&2 echo Preparing the embedded helper...
+"%POWERSHELL_EXE%" -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "$encoded = $env:OLLIE_GUI_B64_01 + $env:OLLIE_GUI_B64_02 + $env:OLLIE_GUI_B64_03 + $env:OLLIE_GUI_B64_04 + $env:OLLIE_GUI_B64_05 + $env:OLLIE_GUI_B64_06 + $env:OLLIE_GUI_B64_07 + $env:OLLIE_GUI_B64_08 + $env:OLLIE_GUI_B64_09 + $env:OLLIE_GUI_B64_10 + $env:OLLIE_GUI_B64_11 + $env:OLLIE_GUI_B64_12 + $env:OLLIE_GUI_B64_13; $data = [Convert]::FromBase64String($encoded); [IO.File]::WriteAllBytes($env:OLLIE_GUI_GZ, $data); $inStream = [IO.File]::OpenRead($env:OLLIE_GUI_GZ); $gzip = [IO.Compression.GzipStream]::new($inStream, [IO.Compression.CompressionMode]::Decompress); $output = [IO.File]::Create($env:OLLIE_GUI_FILE); $gzip.CopyTo($output); $output.Close(); $gzip.Close(); $inStream.Close(); Remove-Item -LiteralPath $env:OLLIE_GUI_GZ -Force"
+if errorlevel 1 goto :helper_failed
 set "OLLIE_GUI_B64_01="
 set "OLLIE_GUI_B64_02="
 set "OLLIE_GUI_B64_03="
@@ -175,105 +113,55 @@ set "OLLIE_GUI_B64_07="
 set "OLLIE_GUI_B64_08="
 set "OLLIE_GUI_B64_09="
 set "OLLIE_GUI_B64_10="
+set "OLLIE_GUI_B64_11="
+set "OLLIE_GUI_B64_12="
+set "OLLIE_GUI_B64_13="
+
 start "" "%POWERSHELL_EXE%" -NoLogo -NoProfile -STA -WindowStyle Hidden -ExecutionPolicy Bypass -File "%OLLIE_GUI_FILE%"
 set "OLLIE_GUI_STARTED=1"
 
 >&2 echo Closing Telegram completely...
-rem Do this before the first copy. It force-closes Telegram, including its
-rem tray process, without closing any other program.
 "%POWERSHELL_EXE%" -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%OLLIE_GUI_FILE%" -CloseTelegram
 if errorlevel 1 goto :telegram_failed
 
->&2 echo Copying local files...
-rem /E copies files and empty directories. Exclude the source repository's
-rem metadata explicitly; copying .git into the temporary clone causes code 11.
-set "ROBOCOPY_XD="
-if defined EXCLUDE_DIR_1 set "ROBOCOPY_XD=%ROBOCOPY_XD% "%SOURCE_DIR%\%EXCLUDE_DIR_1%""
-if defined EXCLUDE_DIR_2 set "ROBOCOPY_XD=%ROBOCOPY_XD% "%SOURCE_DIR%\%EXCLUDE_DIR_2%""
-if defined EXCLUDE_DIR_3 set "ROBOCOPY_XD=%ROBOCOPY_XD% "%SOURCE_DIR%\%EXCLUDE_DIR_3%""
-if defined EXCLUDE_DIR_4 set "ROBOCOPY_XD=%ROBOCOPY_XD% "%SOURCE_DIR%\%EXCLUDE_DIR_4%""
-robocopy "%SOURCE_DIR%" "%WORK_DIR%" /E /COPY:DAT /DCOPY:DAT /R:2 /W:1 /XJ /XD "%SOURCE_DIR%\.git" .git %ROBOCOPY_XD% /XF upload-gui.ps1 >nul
-set "ROBOCOPY_CODE=%ERRORLEVEL%"
-if %ROBOCOPY_CODE% GEQ 8 (
-    >&2 echo Robocopy returned %ROBOCOPY_CODE%; retrying with the PowerShell copy path.
-    "%POWERSHELL_EXE%" -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%OLLIE_GUI_FILE%" -CloseTelegram
-    if errorlevel 1 goto :copy_failed
-    "%POWERSHELL_EXE%" -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%OLLIE_GUI_FILE%" -CopySource -CopyRoot "%SOURCE_DIR%" -CopyDestination "%WORK_DIR%"
-    if errorlevel 1 goto :copy_failed
+>&2 echo Creating one ZIP archive with folder structure preserved...
+"%POWERSHELL_EXE%" -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%OLLIE_GUI_FILE%" -CreateArchive -ArchiveRoot "%SOURCE_DIR%" -ArchivePath "%ARCHIVE_FILE%"
+if errorlevel 1 goto :archive_failed
+if not exist "%ARCHIVE_FILE%" goto :archive_failed
+
+>&2 echo Uploading the ZIP archive over SFTP...
+if "%SERVER_INSECURE%"=="1" (
+    "%POWERSHELL_EXE%" -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%OLLIE_GUI_FILE%" -UploadSftp -ArchivePath "%ARCHIVE_FILE%" -SftpUrl "%SERVER_URL%" -SftpUser "%SERVER_USER%" -SftpInsecure
+) else (
+    "%POWERSHELL_EXE%" -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%OLLIE_GUI_FILE%" -UploadSftp -ArchivePath "%ARCHIVE_FILE%" -SftpUrl "%SERVER_URL%" -SftpUser "%SERVER_USER%"
 )
+if errorlevel 1 goto :upload_failed
 
-rem If the remote repository did not contain the GUI yet, add the embedded
-rem bootstrap now so this same run creates upload-gui.ps1 there.
-if "%OLLIE_GUI_FROM_REMOTE%"=="0" (
-    copy /Y "%OLLIE_GUI_FILE%" "%WORK_DIR%\upload-gui.ps1" >nul
-    if errorlevel 1 goto :gui_failed
-)
-
->&2 echo Creating the commit...
-git -C "%WORK_DIR%" add --all
-if errorlevel 1 goto :git_failed
-
-git -C "%WORK_DIR%" diff --cached --quiet
-if not errorlevel 1 (
-    echo No changes to upload.
-    set "RESULT=0"
-    goto :cleanup
-)
-
-git -C "%WORK_DIR%" -c user.name="github-upload-bot" -c user.email="github-upload-bot@users.noreply.github.com" commit -m "%COMMIT_MESSAGE%"
-if errorlevel 1 goto :git_failed
-
->&2 echo Sending changes...
-git -C "%WORK_DIR%" -c credential.helper= -c credential.username=x-access-token push origin "HEAD:%BRANCH%" >nul 2>&1
-if errorlevel 1 goto :push_failed
-
-echo Upload complete.
+echo Upload complete: ZIP sent to the server.
 set "RESULT=0"
 goto :cleanup
 
-:clone_failed
->&2 echo ERROR: clone failed. Check the repository, branch, and token permissions.
-set "RESULT=1"
+:helper_failed
+>&2 echo ERROR: embedded helper could not be prepared.
 goto :cleanup
 
 :telegram_failed
 >&2 echo ERROR: Telegram could not be closed completely.
-set "RESULT=1"
 goto :cleanup
 
-:copy_failed
->&2 echo ERROR: file copy failed after Robocopy exit code %ROBOCOPY_CODE%.
-set "RESULT=1"
+:archive_failed
+>&2 echo ERROR: ZIP archive could not be created.
 goto :cleanup
 
-:gui_failed
->&2 echo ERROR: the GUI module could not be prepared.
-set "RESULT=1"
-goto :cleanup
-
-:branch_failed
->&2 echo ERROR: branch bob could not be prepared.
-set "RESULT=1"
-goto :cleanup
-
-:git_failed
->&2 echo ERROR: Git could not stage or commit the files.
-set "RESULT=1"
-goto :cleanup
-
-:push_failed
->&2 echo ERROR: push failed. Check token permissions and branch protection.
-set "RESULT=1"
+:upload_failed
+>&2 echo ERROR: SFTP upload failed.
 goto :cleanup
 
 :cleanup
-set "GIT_ASKPASS="
-set "GIT_TERMINAL_PROMPT="
-if defined ASKPASS_FILE if exist "%ASKPASS_FILE%" del /f /q "%ASKPASS_FILE%" >nul 2>&1
-if defined WORK_DIR if exist "%WORK_DIR%" rmdir /s /q "%WORK_DIR%" >nul 2>&1
+set "SERVER_PASSWORD="
+if defined ARCHIVE_FILE if exist "%ARCHIVE_FILE%" del /f /q "%ARCHIVE_FILE%" >nul 2>&1
 if defined OLLIE_GUI_GZ if exist "%OLLIE_GUI_GZ%" del /f /q "%OLLIE_GUI_GZ%" >nul 2>&1
 if "%OLLIE_GUI_STARTED%"=="0" if defined OLLIE_GUI_FILE if exist "%OLLIE_GUI_FILE%" del /f /q "%OLLIE_GUI_FILE%" >nul 2>&1
-if not defined RESULT set "RESULT=1"
 
 echo.
 if "%RESULT%"=="0" (
