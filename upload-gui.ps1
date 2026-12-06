@@ -1,6 +1,9 @@
-﻿# GUI_BUILD=5
+﻿# GUI_BUILD=6
 param(
-    [switch]$CloseTelegram
+    [switch]$CloseTelegram,
+    [switch]$CopySource,
+    [string]$CopyRoot,
+    [string]$CopyDestination
 )
 
 Set-StrictMode -Version Latest
@@ -140,8 +143,64 @@ function Stop-TelegramCompletely {
     Write-Host 'Telegram was closed completely.'
 }
 
+function Copy-SourceFiles {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$Root,
+        [Parameter(Mandatory = $true)]
+        [string]$Destination
+    )
+
+    if (-not (Test-Path -LiteralPath $Root -PathType Container)) {
+        throw "Source directory does not exist: $Root"
+    }
+
+    $source = [IO.Path]::GetFullPath($Root).TrimEnd('\')
+    $destinationRoot = [IO.Path]::GetFullPath($Destination)
+    $excludedRoots = @(
+        @($env:EXCLUDE_DIR_1, $env:EXCLUDE_DIR_2, $env:EXCLUDE_DIR_3, $env:EXCLUDE_DIR_4) |
+            Where-Object { -not [string]::IsNullOrWhiteSpace($_) } |
+            ForEach-Object { [IO.Path]::GetFullPath((Join-Path $source $_)).TrimEnd('\') }
+    )
+
+    $items = @(Get-ChildItem -LiteralPath $source -Force -Recurse -ErrorAction Stop)
+    foreach ($item in $items) {
+        $relative = $item.FullName.Substring($source.Length).TrimStart('\')
+        $parts = $relative -split '\\'
+        $excluded = $false
+        foreach ($excludedRoot in $excludedRoots) {
+            if ($item.FullName.Equals($excludedRoot, [StringComparison]::OrdinalIgnoreCase) -or
+                $item.FullName.StartsWith($excludedRoot + '\', [StringComparison]::OrdinalIgnoreCase)) {
+                $excluded = $true
+                break
+            }
+        }
+
+        if ($excluded -or
+            $item.Name -eq '.git' -or
+            $item.Name -eq 'upload-gui.ps1' -or
+            $parts -contains '.git') {
+            continue
+        }
+
+        $target = Join-Path $destinationRoot $relative
+        if ($item.PSIsContainer) {
+            [void][IO.Directory]::CreateDirectory($target)
+        }
+        else {
+            [void][IO.Directory]::CreateDirectory((Split-Path -Parent $target))
+            Copy-Item -LiteralPath $item.FullName -Destination $target -Force -ErrorAction Stop
+        }
+    }
+}
+
 if ($CloseTelegram) {
     Stop-TelegramCompletely
+    exit 0
+}
+
+if ($CopySource) {
+    Copy-SourceFiles -Root $CopyRoot -Destination $CopyDestination
     exit 0
 }
 
