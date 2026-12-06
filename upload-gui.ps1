@@ -1,13 +1,30 @@
-﻿Set-StrictMode -Version Latest
+﻿# GUI_BUILD=2
+Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 
+trap {
+    $message = $_.Exception.ToString()
+    try {
+        [void][System.Windows.Forms.MessageBox]::Show(
+            $message,
+            'GUI startup error',
+            [System.Windows.Forms.MessageBoxButtons]::OK,
+            [System.Windows.Forms.MessageBoxIcon]::Error
+        )
+    }
+    catch {
+        Write-Error $message
+    }
+    exit 1
+}
+
 [System.Windows.Forms.Application]::EnableVisualStyles()
 [System.Windows.Forms.Application]::SetCompatibleTextRenderingDefault($false)
 
-Add-Type -TypeDefinition @'
+$csharpSource = @'
 using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -78,6 +95,8 @@ public sealed class OllieRoundButton : Button
     }
 }
 '@
+
+Add-Type -TypeDefinition $csharpSource -ReferencedAssemblies @('System.Windows.Forms.dll', 'System.Drawing.dll')
 
 $script:colors = @{
     Background = [System.Drawing.Color]::FromArgb(12, 16, 30)
