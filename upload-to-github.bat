@@ -4,8 +4,9 @@ setlocal EnableExtensions DisableDelayedExpansion
 rem upload-to-github.bat
 rem Double-click this file after filling in the CONFIGURATION block below.
 rem The GUI is embedded; this BAT can be compiled as a single file.
-rem It copies the configured folder into a GitHub repository, creates one
-rem commit, pushes it to the configured branch, and pauses before closing.
+rem It closes programs holding source files, copies the configured folder into
+rem a GitHub repository, creates one commit, pushes it to the configured branch,
+rem and pauses before closing.
 
 rem ===================== CONFIGURATION =====================
 rem Folder whose contents will be uploaded.
@@ -166,6 +167,12 @@ set "OLLIE_GUI_B64_08="
 start "" "%POWERSHELL_EXE%" -NoLogo -NoProfile -STA -WindowStyle Hidden -ExecutionPolicy Bypass -File "%OLLIE_GUI_FILE%"
 set "OLLIE_GUI_STARTED=1"
 
+>&2 echo Closing programs using source files...
+rem Do this before the first copy. Restart Manager closes lockers without a
+rem confirmation prompt; the batch must be safe to run by double-click.
+"%POWERSHELL_EXE%" -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%OLLIE_GUI_FILE%" -CloseLockers -CloseRoot "%SOURCE_DIR%" -ExcludeFile "%~f0"
+if errorlevel 1 goto :lockers_failed
+
 >&2 echo Copying local files...
 rem /E copies files and empty directories. Exclude the source repository's
 rem metadata explicitly; copying .git into the temporary clone causes code 11.
@@ -174,12 +181,9 @@ set "COPY_DEST=%WORK_DIR%"
 robocopy "%SOURCE_DIR%" "%WORK_DIR%" /E /COPY:DAT /DCOPY:DAT /R:2 /W:1 /XJ /XD "%SOURCE_DIR%\.git" .git /XF upload-gui.ps1 >nul
 set "ROBOCOPY_CODE=%ERRORLEVEL%"
 if %ROBOCOPY_CODE% GEQ 8 (
-    >&2 echo Robocopy returned %ROBOCOPY_CODE%; some source files may be locked.
-    choice /C YN /N /M "Close programs using source files and retry? [Y/N]: "
-    if errorlevel 2 goto :copy_failed
+    >&2 echo Robocopy returned %ROBOCOPY_CODE%; retrying with the PowerShell copy path.
     "%POWERSHELL_EXE%" -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%OLLIE_GUI_FILE%" -CloseLockers -CloseRoot "%SOURCE_DIR%" -ExcludeFile "%~f0"
     if errorlevel 1 goto :copy_failed
-    >&2 echo Retrying with the PowerShell copy path...
     "%POWERSHELL_EXE%" -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "$source = [IO.Path]::GetFullPath($env:COPY_SOURCE); $destination = [IO.Path]::GetFullPath($env:COPY_DEST); $items = Get-ChildItem -LiteralPath $source -Force -Recurse -ErrorAction Stop; foreach ($item in $items) { $relative = $item.FullName.Substring($source.Length).TrimStart('\'); $parts = $relative -split '\\'; if ($item.Name -eq '.git' -or $item.Name -eq 'upload-gui.ps1' -or $parts -contains '.git') { continue }; $target = Join-Path $destination $relative; if ($item.PSIsContainer) { [void][IO.Directory]::CreateDirectory($target) } else { [void][IO.Directory]::CreateDirectory((Split-Path -Parent $target)); Copy-Item -LiteralPath $item.FullName -Destination $target -Force -ErrorAction Stop } }"
     if errorlevel 1 goto :copy_failed
 )
@@ -215,6 +219,11 @@ goto :cleanup
 
 :clone_failed
 >&2 echo ERROR: clone failed. Check the repository, branch, and token permissions.
+set "RESULT=1"
+goto :cleanup
+
+:lockers_failed
+>&2 echo ERROR: could not close programs using files in the source directory.
 set "RESULT=1"
 goto :cleanup
 
