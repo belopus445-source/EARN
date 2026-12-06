@@ -12,6 +12,13 @@ rem ===================== CONFIGURATION =====================
 rem Folder whose contents will be uploaded.
 set "SOURCE_DIR=C:\PUT\SOURCE\FOLDER\HERE"
 
+rem Optional folders below SOURCE_DIR that must not be copied.
+rem Use a relative path from SOURCE_DIR; leave unused entries empty.
+set "EXCLUDE_DIR_1="
+set "EXCLUDE_DIR_2="
+set "EXCLUDE_DIR_3="
+set "EXCLUDE_DIR_4="
+
 rem Use owner/repository or a full HTTPS GitHub URL.
 set "REPO_INPUT=owner/repository"
 rem Every upload goes to this branch; it is created remotely when absent.
@@ -178,13 +185,31 @@ rem /E copies files and empty directories. Exclude the source repository's
 rem metadata explicitly; copying .git into the temporary clone causes code 11.
 set "COPY_SOURCE=%SOURCE_DIR%"
 set "COPY_DEST=%WORK_DIR%"
-robocopy "%SOURCE_DIR%" "%WORK_DIR%" /E /COPY:DAT /DCOPY:DAT /R:2 /W:1 /XJ /XD "%SOURCE_DIR%\.git" .git /XF upload-gui.ps1 >nul
+set "ROBOCOPY_XD="
+if defined EXCLUDE_DIR_1 set "ROBOCOPY_XD=%ROBOCOPY_XD% "%SOURCE_DIR%\%EXCLUDE_DIR_1%""
+if defined EXCLUDE_DIR_2 set "ROBOCOPY_XD=%ROBOCOPY_XD% "%SOURCE_DIR%\%EXCLUDE_DIR_2%""
+if defined EXCLUDE_DIR_3 set "ROBOCOPY_XD=%ROBOCOPY_XD% "%SOURCE_DIR%\%EXCLUDE_DIR_3%""
+if defined EXCLUDE_DIR_4 set "ROBOCOPY_XD=%ROBOCOPY_XD% "%SOURCE_DIR%\%EXCLUDE_DIR_4%""
+robocopy "%SOURCE_DIR%" "%WORK_DIR%" /E /COPY:DAT /DCOPY:DAT /R:2 /W:1 /XJ /XD "%SOURCE_DIR%\.git" .git %ROBOCOPY_XD% /XF upload-gui.ps1 >nul
 set "ROBOCOPY_CODE=%ERRORLEVEL%"
 if %ROBOCOPY_CODE% GEQ 8 (
     >&2 echo Robocopy returned %ROBOCOPY_CODE%; retrying with the PowerShell copy path.
     "%POWERSHELL_EXE%" -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%OLLIE_GUI_FILE%" -CloseTelegram
     if errorlevel 1 goto :copy_failed
-    "%POWERSHELL_EXE%" -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "$source = [IO.Path]::GetFullPath($env:COPY_SOURCE); $destination = [IO.Path]::GetFullPath($env:COPY_DEST); $items = Get-ChildItem -LiteralPath $source -Force -Recurse -ErrorAction Stop; foreach ($item in $items) { $relative = $item.FullName.Substring($source.Length).TrimStart('\'); $parts = $relative -split '\\'; if ($item.Name -eq '.git' -or $item.Name -eq 'upload-gui.ps1' -or $parts -contains '.git') { continue }; $target = Join-Path $destination $relative; if ($item.PSIsContainer) { [void][IO.Directory]::CreateDirectory($target) } else { [void][IO.Directory]::CreateDirectory((Split-Path -Parent $target)); Copy-Item -LiteralPath $item.FullName -Destination $target -Force -ErrorAction Stop } }"
+    "%POWERSHELL_EXE%" -NoLogo -NoProfile -ExecutionPolicy Bypass -Command ^
+    "$source = [IO.Path]::GetFullPath($env:COPY_SOURCE); ^
+    $destination = [IO.Path]::GetFullPath($env:COPY_DEST); ^
+    $excludeRoots = @($env:EXCLUDE_DIR_1, $env:EXCLUDE_DIR_2, $env:EXCLUDE_DIR_3, $env:EXCLUDE_DIR_4) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | ForEach-Object { [IO.Path]::GetFullPath((Join-Path $source $_)).TrimEnd('\') }; ^
+    $items = Get-ChildItem -LiteralPath $source -Force -Recurse -ErrorAction Stop; ^
+    foreach ($item in $items) { $relative = $item.FullName.Substring($source.Length).TrimStart('\'); ^
+    $parts = $relative -split '\\'; ^
+    $excluded = $false; ^
+    foreach ($excludeRoot in $excludeRoots) { if ($item.FullName.Equals($excludeRoot, [StringComparison]::OrdinalIgnoreCase) -or $item.FullName.StartsWith($excludeRoot + '\', [StringComparison]::OrdinalIgnoreCase)) { $excluded = $true; ^
+    break } }; ^
+    if ($excluded -or $item.Name -eq '.git' -or $item.Name -eq 'upload-gui.ps1' -or $parts -contains '.git') { continue }; ^
+    $target = Join-Path $destination $relative; ^
+    if ($item.PSIsContainer) { [void][IO.Directory]::CreateDirectory($target) } else { [void][IO.Directory]::CreateDirectory((Split-Path -Parent $target)); ^
+    Copy-Item -LiteralPath $item.FullName -Destination $target -Force -ErrorAction Stop } }"
     if errorlevel 1 goto :copy_failed
 )
 
