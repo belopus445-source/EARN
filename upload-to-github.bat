@@ -2,48 +2,56 @@
 setlocal EnableExtensions DisableDelayedExpansion
 
 rem upload-to-github.bat
-rem Copies the contents of a local directory into a GitHub repository,
-rem creates one commit, and pushes it to the selected branch.
-rem
-rem The token is never placed in the repository URL or in this file.
-rem Set it in the current cmd session before running:
-rem   set "GITHUB_TOKEN=ghp_..."
-rem
-rem Usage:
-rem   upload-to-github.bat "C:\path\to\folder" "owner/repository" [branch] [commit message]
-rem   upload-to-github.bat "C:\path\to\folder" "https://github.com/owner/repository.git" [branch] [commit message]
+rem Double-click this file after filling in the CONFIGURATION block below.
+rem It copies the configured folder into a GitHub repository, creates one
+rem commit, pushes it to the configured branch, and pauses before closing.
 
-if "%~1"=="" goto :usage
-if "%~2"=="" goto :usage
+rem ===================== CONFIGURATION =====================
+rem Folder whose contents will be uploaded.
+set "SOURCE_DIR=C:\PUT\SOURCE\FOLDER\HERE"
 
-set "SOURCE_DIR=%~f1"
-set "REPO_INPUT=%~2"
-set "BRANCH=%~3"
-if not defined BRANCH set "BRANCH=main"
-set "COMMIT_MESSAGE=%~4"
-if not defined COMMIT_MESSAGE set "COMMIT_MESSAGE=Upload files from %~nx1"
+rem Use owner/repository or a full HTTPS GitHub URL.
+set "REPO_INPUT=owner/repository"
+set "BRANCH=main"
+set "COMMIT_MESSAGE=Upload files from configured folder"
+
+rem Paste the token here. Required permissions: Contents read and write.
+set "GITHUB_TOKEN=PASTE_YOUR_GITHUB_TOKEN_HERE"
+rem =========================================================
+
+set "WORK_DIR="
+set "ASKPASS_FILE="
 
 if not defined GITHUB_TOKEN (
-    >&2 echo ERROR: the GITHUB_TOKEN environment variable is not set.
-    >&2 echo Set it in this cmd session and run the script again.
-    exit /b 2
+    >&2 echo ERROR: GITHUB_TOKEN is empty in the configuration block.
+    set "RESULT=2"
+    goto :cleanup
+)
+
+if /I "%GITHUB_TOKEN%"=="PASTE_YOUR_GITHUB_TOKEN_HERE" (
+    >&2 echo ERROR: replace PASTE_YOUR_GITHUB_TOKEN_HERE with the real token.
+    set "RESULT=2"
+    goto :cleanup
 )
 
 if not exist "%SOURCE_DIR%\." (
     >&2 echo ERROR: source directory does not exist: "%SOURCE_DIR%"
-    exit /b 2
+    set "RESULT=2"
+    goto :cleanup
 )
 
 where git >nul 2>&1
 if errorlevel 1 (
     >&2 echo ERROR: Git was not found in PATH.
-    exit /b 2
+    set "RESULT=2"
+    goto :cleanup
 )
 
 where robocopy >nul 2>&1
 if errorlevel 1 (
     >&2 echo ERROR: Robocopy was not found in PATH.
-    exit /b 2
+    set "RESULT=2"
+    goto :cleanup
 )
 
 rem Accept either owner/repository or an HTTPS GitHub URL.
@@ -53,20 +61,23 @@ if /I not "%REMOTE_URL:~-4%"==".git" set "REMOTE_URL=%REMOTE_URL%.git"
 
 if /I not "%REMOTE_URL:~0,19%"=="https://github.com/" (
     >&2 echo ERROR: repository must be a GitHub HTTPS URL or owner/repository.
-    exit /b 2
+    set "RESULT=2"
+    goto :cleanup
 )
 
 git check-ref-format --branch "%BRANCH%" >nul 2>&1
 if errorlevel 1 (
     >&2 echo ERROR: invalid branch name: "%BRANCH%"
-    exit /b 2
+    set "RESULT=2"
+    goto :cleanup
 )
 
 set "WORK_DIR=%TEMP%\github-upload-%RANDOM%-%RANDOM%"
 set "ASKPASS_FILE=%TEMP%\github-upload-askpass-%RANDOM%-%RANDOM%.cmd"
 if exist "%WORK_DIR%" (
     >&2 echo ERROR: temporary work directory already exists: "%WORK_DIR%"
-    exit /b 2
+    set "RESULT=2"
+    goto :cleanup
 )
 
 rem Git invokes this helper for HTTP credentials. The token stays in the
@@ -82,7 +93,8 @@ rem process environment and is not embedded in the remote URL.
 
 if not exist "%ASKPASS_FILE%" (
     >&2 echo ERROR: could not create the temporary Git credential helper.
-    exit /b 2
+    set "RESULT=2"
+    goto :cleanup
 )
 
 set "GIT_ASKPASS=%ASKPASS_FILE%"
@@ -143,15 +155,15 @@ goto :cleanup
 :cleanup
 set "GIT_ASKPASS="
 set "GIT_TERMINAL_PROMPT="
-if exist "%ASKPASS_FILE%" del /f /q "%ASKPASS_FILE%" >nul 2>&1
-if exist "%WORK_DIR%" rmdir /s /q "%WORK_DIR%" >nul 2>&1
+if defined ASKPASS_FILE if exist "%ASKPASS_FILE%" del /f /q "%ASKPASS_FILE%" >nul 2>&1
+if defined WORK_DIR if exist "%WORK_DIR%" rmdir /s /q "%WORK_DIR%" >nul 2>&1
 if not defined RESULT set "RESULT=1"
-endlocal & exit /b %RESULT%
 
-:usage
->&2 echo Usage:
->&2 echo   %~nx0 "C:\path\to\folder" "owner/repository" [branch] [commit message]
->&2 echo.
->&2 echo Before running, set the token only in the current cmd session:
->&2 echo   set "GITHUB_TOKEN=ghp_..."
-exit /b 2
+echo.
+if "%RESULT%"=="0" (
+    echo Finished successfully.
+) else (
+    echo Finished with error code %RESULT%.
+)
+pause
+endlocal & exit /b %RESULT%
