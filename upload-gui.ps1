@@ -1,4 +1,4 @@
-﻿# GUI_BUILD=3
+﻿# GUI_BUILD=4
 param(
     [switch]$CloseLockers,
     [string]$CloseRoot,
