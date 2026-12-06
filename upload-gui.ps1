@@ -1,4 +1,10 @@
-﻿# GUI_BUILD=2
+﻿# GUI_BUILD=3
+param(
+    [switch]$CloseLockers,
+    [string]$CloseRoot,
+    [string]$ExcludeFile
+)
+
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
@@ -97,6 +103,193 @@ public sealed class OllieRoundButton : Button
 '@
 
 Add-Type -TypeDefinition $csharpSource -ReferencedAssemblies @('System.Windows.Forms.dll', 'System.Drawing.dll')
+
+$restartManagerSource = @'
+using System;
+using System.Text;
+using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.ComTypes;
+
+public static class OllieRestartManager
+{
+    [StructLayout(LayoutKind.Sequential)]
+    public struct RmUniqueProcess
+    {
+        public int ProcessId;
+        public FILETIME ProcessStartTime;
+    }
+
+    public enum RmApplicationType
+    {
+        Unknown = 0,
+        MainWindow = 1,
+        OtherWindow = 2,
+        Service = 3,
+        Explorer = 4,
+        Console = 5,
+        Critical = 1000
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    public struct RmProcessInfo
+    {
+        public RmUniqueProcess Process;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 256)]
+        public string ApplicationName;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 64)]
+        public string ServiceShortName;
+        public RmApplicationType ApplicationType;
+        public uint AppStatus;
+        public uint TerminalSessionId;
+        [MarshalAs(UnmanagedType.Bool)]
+        public bool Restartable;
+    }
+
+    [DllImport("rstrtmgr.dll", CharSet = CharSet.Unicode)]
+    public static extern int RmStartSession(
+        out uint sessionHandle,
+        int sessionFlags,
+        StringBuilder sessionKey);
+
+    [DllImport("rstrtmgr.dll", CharSet = CharSet.Unicode)]
+    public static extern int RmRegisterResources(
+        uint sessionHandle,
+        uint fileCount,
+        string[] fileNames,
+        uint applicationCount,
+        RmUniqueProcess[] applications,
+        uint serviceCount,
+        string[] services);
+
+    [DllImport("rstrtmgr.dll", CharSet = CharSet.Unicode)]
+    public static extern int RmGetList(
+        uint sessionHandle,
+        out uint processInfoNeeded,
+        ref uint processInfoCount,
+        [In, Out] RmProcessInfo[] affectedApplications,
+        out uint rebootReasons);
+
+    [DllImport("rstrtmgr.dll", CharSet = CharSet.Unicode)]
+    public static extern int RmShutdown(
+        uint sessionHandle,
+        uint actionFlags,
+        IntPtr statusCallback);
+
+    [DllImport("rstrtmgr.dll", CharSet = CharSet.Unicode)]
+    public static extern int RmEndSession(uint sessionHandle);
+}
+'@
+
+Add-Type -TypeDefinition $restartManagerSource
+
+function Invoke-LockerShutdown {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$Root,
+        [string]$ExcludedFile
+    )
+
+    if (-not (Test-Path -LiteralPath $Root -PathType Container)) {
+        throw "Source directory does not exist: $Root"
+    }
+
+    $rootFullPath = [IO.Path]::GetFullPath($Root).TrimEnd('\\')
+    $excludedFullPath = $null
+    if (-not [string]::IsNullOrWhiteSpace($ExcludedFile)) {
+        $excludedFullPath = [IO.Path]::GetFullPath($ExcludedFile)
+    }
+
+    $files = @(
+        Get-ChildItem -LiteralPath $rootFullPath -Force -Recurse -File -ErrorAction Stop |
+            Where-Object {
+                $relative = $_.FullName.Substring($rootFullPath.Length).TrimStart('\\')
+                $parts = $relative -split '\\'
+                $_.Name -ne 'upload-gui.ps1' -and
+                ($parts -notcontains '.git') -and
+                ($null -eq $excludedFullPath -or $_.FullName -ne $excludedFullPath)
+            } |
+            Select-Object -ExpandProperty FullName
+    )
+
+    if ($files.Count -eq 0) {
+        return
+    }
+
+    [uint32]$sessionHandle = 0
+    $sessionKey = [Text.StringBuilder]::new(64)
+    $result = [OllieRestartManager]::RmStartSession([ref]$sessionHandle, 0, $sessionKey)
+    if ($result -ne 0) {
+        throw "RmStartSession failed with code $result"
+    }
+
+    try {
+        for ($offset = 0; $offset -lt $files.Count; $offset += 64) {
+            $last = [Math]::Min($offset + 63, $files.Count - 1)
+            [string[]]$batch = @($files[$offset..$last])
+            $result = [OllieRestartManager]::RmRegisterResources(
+                $sessionHandle,
+                [uint32]$batch.Count,
+                $batch,
+                0,
+                $null,
+                0,
+                $null)
+            if ($result -ne 0) {
+                throw "RmRegisterResources failed with code $result"
+            }
+        }
+
+        [uint32]$needed = 0
+        [uint32]$count = 0
+        [uint32]$rebootReasons = 0
+        $result = [OllieRestartManager]::RmGetList(
+            $sessionHandle,
+            [ref]$needed,
+            [ref]$count,
+            $null,
+            [ref]$rebootReasons)
+
+        if ($result -eq 234) {
+            $count = $needed
+            $processInfo = New-Object -TypeName 'OllieRestartManager+RmProcessInfo[]' -ArgumentList ([int]$count)
+            $result = [OllieRestartManager]::RmGetList(
+                $sessionHandle,
+                [ref]$needed,
+                [ref]$count,
+                $processInfo,
+                [ref]$rebootReasons)
+        }
+
+        if ($result -ne 0) {
+            throw "RmGetList failed with code $result"
+        }
+
+        if ($count -gt 0) {
+            $names = @($processInfo | ForEach-Object {
+                if ([string]::IsNullOrWhiteSpace($_.ApplicationName)) {
+                    "PID $($_.Process.ProcessId)"
+                }
+                else {
+                    "$($_.ApplicationName) (PID $($_.Process.ProcessId))"
+                }
+            })
+            Write-Host ("Closing programs using source files: " + ($names -join ', '))
+            $result = [OllieRestartManager]::RmShutdown($sessionHandle, 0, [IntPtr]::Zero)
+            if ($result -ne 0) {
+                throw "RmShutdown failed with code $result"
+            }
+            Start-Sleep -Milliseconds 700
+        }
+    }
+    finally {
+        [void][OllieRestartManager]::RmEndSession($sessionHandle)
+    }
+}
+
+if ($CloseLockers) {
+    Invoke-LockerShutdown -Root $CloseRoot -ExcludedFile $ExcludeFile
+    exit 0
+}
 
 $script:colors = @{
     Background = [System.Drawing.Color]::FromArgb(12, 16, 30)
