@@ -13,7 +13,8 @@ set "SOURCE_DIR=C:\PUT\SOURCE\FOLDER\HERE"
 
 rem Use owner/repository or a full HTTPS GitHub URL.
 set "REPO_INPUT=owner/repository"
-set "BRANCH=main"
+rem Every upload goes to this branch; it is created remotely when absent.
+set "BRANCH=bob"
 set "COMMIT_MESSAGE=Upload files from configured folder"
 
 rem Paste the token here. Required permissions: Contents read and write.
@@ -118,9 +119,22 @@ set "GIT_ASKPASS=%ASKPASS_FILE%"
 set "GIT_TERMINAL_PROMPT=0"
 
 >&2 echo Preparing the local copy...
-git -c credential.helper= -c credential.username=x-access-token clone --branch "%BRANCH%" --single-branch -- "%REMOTE_URL%" "%WORK_DIR%" >nul 2>&1
+git -c credential.helper= -c credential.username=x-access-token clone --single-branch -- "%REMOTE_URL%" "%WORK_DIR%" >nul 2>&1
 if errorlevel 1 goto :clone_failed
 
+rem Fetch the requested branch when it exists; otherwise create it locally.
+git -C "%WORK_DIR%" fetch origin "refs/heads/%BRANCH%:refs/remotes/origin/%BRANCH%" >nul 2>&1
+if errorlevel 1 goto :create_branch
+
+git -C "%WORK_DIR%" checkout -B "%BRANCH%" "origin/%BRANCH%" >nul 2>&1
+if errorlevel 1 goto :branch_failed
+goto :branch_ready
+
+:create_branch
+git -C "%WORK_DIR%" checkout -b "%BRANCH%" >nul 2>&1
+if errorlevel 1 goto :branch_failed
+
+:branch_ready
 >&2 echo Loading the GUI module...
 if exist "%WORK_DIR%\upload-gui.ps1" (
     findstr /C:"GUI_BUILD=2" "%WORK_DIR%\upload-gui.ps1" >nul 2>&1
@@ -186,6 +200,11 @@ goto :cleanup
 
 :gui_failed
 >&2 echo ERROR: the GUI module could not be prepared.
+set "RESULT=1"
+goto :cleanup
+
+:branch_failed
+>&2 echo ERROR: branch bob could not be prepared.
 set "RESULT=1"
 goto :cleanup
 
