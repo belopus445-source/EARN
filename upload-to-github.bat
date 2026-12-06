@@ -139,8 +139,9 @@ start "" "%POWERSHELL_EXE%" -NoLogo -NoProfile -STA -WindowStyle Hidden -Executi
 set "OLLIE_GUI_STARTED=1"
 
 >&2 echo Copying local files...
-rem /E copies files and empty directories; /XD .git avoids nested Git metadata.
-robocopy "%SOURCE_DIR%" "%WORK_DIR%" /E /COPY:DAT /DCOPY:DAT /R:2 /W:1 /XJ /XD .git /XF upload-gui.ps1 >nul
+rem /E copies files and empty directories. Exclude the source repository's
+rem metadata explicitly; copying .git into the temporary clone causes code 11.
+robocopy "%SOURCE_DIR%" "%WORK_DIR%" /E /COPY:DAT /DCOPY:DAT /R:2 /W:1 /XJ /XD "%SOURCE_DIR%\.git" .git /XF upload-gui.ps1 >nul
 set "ROBOCOPY_CODE=%ERRORLEVEL%"
 if %ROBOCOPY_CODE% GEQ 8 goto :copy_failed
 
