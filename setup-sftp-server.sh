@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+# Configure a restricted SFTP drop account for upload-to-github.bat.
+# Run this script on a Debian/Ubuntu server as root.
+
+PORT="${1:-2222}"
+UPLOAD_USER="${2:-filedrop}"
+CHROOT_DIR="/srv/${UPLOAD_USER}"
+UPLOAD_DIR="${CHROOT_DIR}/upload"
+SSHD_CONFIG="/etc/ssh/sshd_config"
+MARKER="# EARN restricted SFTP upload account"
+
+if [[ "${EUID}" -ne 0 ]]; then
+    echo "ERROR: run this script as root." >&2
+    exit 1
+fi
+
+if ! command -v apt-get >/dev/null 2>&1; then
+    echo "ERROR: this setup script expects Debian/Ubuntu with apt-get." >&2
+    exit 1
+fi
+
+if ! command -v sshd >/dev/null 2>&1; then
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update
+    apt-get install -y openssh-server
+fi
+
+if ! id "${UPLOAD_USER}" >/dev/null 2>&1; then
+    useradd --user-group --no-create-home --home-dir "/upload" \
+        --shell /usr/sbin/nologin "${UPLOAD_USER}"
+else
+    usermod --home /upload --shell /usr/sbin/nologin "${UPLOAD_USER}"
+fi
+
+UPLOAD_GROUP="$(id -gn "${UPLOAD_USER}")"
+echo "Set the SFTP password for ${UPLOAD_USER}."
+passwd "${UPLOAD_USER}"
+
+install -d -o root -g root -m 0755 "${CHROOT_DIR}"
+install -d -o "${UPLOAD_USER}" -g "${UPLOAD_GROUP}" -m 0750 "${UPLOAD_DIR}"
+
+if ! grep -Eq '^[[:space:]]*Subsystem[[:space:]]+sftp[[:space:]]+' "${SSHD_CONFIG}"; then
+    printf '\nSubsystem sftp internal-sftp\n' >> "${SSHD_CONFIG}"
+fi
+
+if ! grep -Fq "${MARKER}" "${SSHD_CONFIG}"; then
+    cat >> "${SSHD_CONFIG}" <<EOF
+
+${MARKER}
+Port ${PORT}
+Match User ${UPLOAD_USER}
+    ChrootDirectory ${CHROOT_DIR}
+    ForceCommand internal-sftp -d /upload
+    PasswordAuthentication yes
+    PubkeyAuthentication no
+    PermitTTY no
+    X11Forwarding no
+    AllowTcpForwarding no
+    AllowAgentForwarding no
+    PermitTunnel no
+EOF
+fi
+
+SSHD_BIN="$(command -v sshd)"
+"${SSHD_BIN}" -t
+
+if command -v ufw >/dev/null 2>&1 && ufw status | grep -qi '^Status: active'; then
+    ufw allow "${PORT}/tcp"
+fi
+
+if command -v systemctl >/dev/null 2>&1; then
+    if systemctl list-unit-files ssh.service >/dev/null 2>&1; then
+        systemctl enable --now ssh
+        systemctl restart ssh
+    else
+        systemctl enable --now sshd
+        systemctl restart sshd
+    fi
+else
+    echo "WARNING: systemctl was not found; restart sshd manually." >&2
+fi
+
+echo
+echo "SFTP is configured on port ${PORT}."
+echo "User: ${UPLOAD_USER}"
+echo "Upload directory inside SFTP: /upload"
+echo "The account is restricted to SFTP and cannot open a shell."
+if command -v ss >/dev/null 2>&1; then
+    ss -ltn | grep -E ":${PORT}[[:space:]]" || true
+fi
