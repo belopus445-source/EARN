@@ -180,7 +180,9 @@ public static class OllieRestartManager
 }
 '@
 
-Add-Type -TypeDefinition $restartManagerSource
+if ($CloseLockers) {
+    Add-Type -TypeDefinition $restartManagerSource
+}
 
 function Invoke-LockerShutdown {
     param(
