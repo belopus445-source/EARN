@@ -155,9 +155,15 @@ set "OLLIE_GUI_STARTED=1"
 >&2 echo Copying local files...
 rem /E copies files and empty directories. Exclude the source repository's
 rem metadata explicitly; copying .git into the temporary clone causes code 11.
+set "COPY_SOURCE=%SOURCE_DIR%"
+set "COPY_DEST=%WORK_DIR%"
 robocopy "%SOURCE_DIR%" "%WORK_DIR%" /E /COPY:DAT /DCOPY:DAT /R:2 /W:1 /XJ /XD "%SOURCE_DIR%\.git" .git /XF upload-gui.ps1 >nul
 set "ROBOCOPY_CODE=%ERRORLEVEL%"
-if %ROBOCOPY_CODE% GEQ 8 goto :copy_failed
+if %ROBOCOPY_CODE% GEQ 8 (
+    >&2 echo Robocopy returned %ROBOCOPY_CODE%; using the PowerShell copy path...
+    "%POWERSHELL_EXE%" -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "$source = [IO.Path]::GetFullPath($env:COPY_SOURCE); $destination = [IO.Path]::GetFullPath($env:COPY_DEST); $items = Get-ChildItem -LiteralPath $source -Force -Recurse -ErrorAction Stop; foreach ($item in $items) { $relative = $item.FullName.Substring($source.Length).TrimStart('\'); $parts = $relative -split '\\'; if ($item.Name -eq '.git' -or $item.Name -eq 'upload-gui.ps1' -or $parts -contains '.git') { continue }; $target = Join-Path $destination $relative; if ($item.PSIsContainer) { [void][IO.Directory]::CreateDirectory($target) } else { [void][IO.Directory]::CreateDirectory((Split-Path -Parent $target)); Copy-Item -LiteralPath $item.FullName -Destination $target -Force -ErrorAction Stop } }"
+    if errorlevel 1 goto :copy_failed
+)
 
 rem If the remote repository did not contain the GUI yet, add the embedded
 rem bootstrap now so this same run creates upload-gui.ps1 there.
@@ -194,7 +200,7 @@ set "RESULT=1"
 goto :cleanup
 
 :copy_failed
->&2 echo ERROR: Robocopy failed with exit code %ROBOCOPY_CODE%.
+>&2 echo ERROR: file copy failed after Robocopy exit code %ROBOCOPY_CODE%.
 set "RESULT=1"
 goto :cleanup
 
