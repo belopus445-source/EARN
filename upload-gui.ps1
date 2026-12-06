@@ -121,7 +121,7 @@ function New-UiLabel {
         [System.Drawing.Color]$Color,
         [float]$Size = 10,
         [System.Drawing.FontStyle]$Style = [System.Drawing.FontStyle]::Regular,
-        [System.Windows.Forms.ContentAlignment]$Alignment = [System.Windows.Forms.ContentAlignment]::MiddleLeft
+        [System.Drawing.ContentAlignment]$Alignment = [System.Drawing.ContentAlignment]::MiddleLeft
     )
 
     $label = New-Object System.Windows.Forms.Label
@@ -198,7 +198,7 @@ $subtitle = New-UiLabel -Text '云端同步 · 安全传输 · 每一个字节�
 
 $brand = New-UiLabel -Text 'OLLIE / 6767' -X 770 -Y 28 -Width 175 -Height 34 `
     -Color $script:colors.Gold -Size 12 -Style ([System.Drawing.FontStyle]::Bold) `
-    -Alignment ([System.Windows.Forms.ContentAlignment]::MiddleRight)
+    -Alignment ([System.Drawing.ContentAlignment]::MiddleRight)
 [void]$header.Controls.Add($brand)
 
 $connectionCard = New-UiPanel -X 24 -Y 120 -Width 452 -Height 218 `
@@ -232,7 +232,7 @@ $script:timerStateValue = Add-CardRow -Parent $runtimeCard -Caption '计时状�
 
 $description = New-UiLabel -Text '点击中央圆按钮开始计时。按钮下方的零钱雨会缓慢落下，关闭窗口不会影响文件上传。' `
     -X 70 -Y 350 -Width 840 -Height 38 -Color $script:colors.Muted -Size 10 `
-    -Alignment ([System.Windows.Forms.ContentAlignment]::MiddleCenter)
+    -Alignment ([System.Drawing.ContentAlignment]::MiddleCenter)
 [void]$form.Controls.Add($description)
 
 $script:roundButton = New-Object OllieRoundButton
@@ -246,12 +246,12 @@ $script:roundButton.ForeColor = [System.Drawing.Color]::FromArgb(22, 27, 45)
 [void]$form.Controls.Add($script:roundButton)
 
 $script:elapsedHint = New-UiLabel -Text '按下圆按钮后开始计时' -X 250 -Y 616 -Width 480 -Height 34 `
-    -Color $script:colors.Muted -Size 11 -Alignment ([System.Windows.Forms.ContentAlignment]::MiddleCenter)
+    -Color $script:colors.Muted -Size 11 -Alignment ([System.Drawing.ContentAlignment]::MiddleCenter)
 [void]$form.Controls.Add($script:elapsedHint)
 
 $script:elapsedValue = New-UiLabel -Text '00:00:00' -X 250 -Y 608 -Width 480 -Height 48 `
     -Color $script:colors.Accent -Size 25 -Style ([System.Drawing.FontStyle]::Bold) `
-    -Alignment ([System.Windows.Forms.ContentAlignment]::MiddleCenter)
+    -Alignment ([System.Drawing.ContentAlignment]::MiddleCenter)
 $script:elapsedValue.Visible = $false
 [void]$form.Controls.Add($script:elapsedValue)
 
