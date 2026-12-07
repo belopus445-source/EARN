@@ -107,7 +107,7 @@ public sealed class OllieRoundButton : Button
 }
 '@
 
-Add-Type -TypeDefinition $csharpSource -ReferencedAssemblies @('System.Windows.Forms.dll', 'System.Drawing.dll')
+$null = Add-Type -TypeDefinition $csharpSource -ReferencedAssemblies @('System.Windows.Forms.dll', 'System.Drawing.dll') -WarningAction SilentlyContinue
 
 function Get-TelegramProcess {
     @(
@@ -324,8 +324,18 @@ function Invoke-HttpUpload {
             $configLines += 'insecure'
         }
         [IO.File]::WriteAllLines($curlConfig, $configLines, [Text.UTF8Encoding]::new($false))
-        Write-Host 'Uploading the ZIP over HTTPS PUT.'
-        & $curl.Source --fail --silent --show-error --config $curlConfig
+        $curlArguments = @(
+            '--fail',
+            '--show-error',
+            '--progress-bar',
+            '--connect-timeout', '30',
+            '--speed-time', '120',
+            '--speed-limit', '1',
+            '--max-time', '86400',
+            '--write-out', "`nHTTPS upload completed with HTTP status %{http_code}.`n",
+            '--config', $curlConfig
+        )
+        & $curl.Source @curlArguments
         if ($LASTEXITCODE -ne 0) {
             throw "HTTPS upload failed with curl exit code $LASTEXITCODE"
         }

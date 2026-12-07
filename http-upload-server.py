@@ -31,8 +31,7 @@ MAX_BYTES = int(os.environ.get("UPLOAD_MAX_BYTES", str(50 * 1024 * 1024 * 1024))
 PBKDF2_ROUNDS = 240_000
 SESSION_TTL_SECONDS = 8 * 60 * 60
 
-# The web archive browser password is 14888. Only its salted verifier is kept
-# in source; the upload endpoint continues to use the root password verifier.
+# Only the salted verifier for the web archive browser is kept in source.
 WEB_PASSWORD_SALT = bytes.fromhex("2374ebbb5cfd14b1cb2fdfc03ee838ca")
 WEB_PASSWORD_HASH = bytes.fromhex(
     "971813d3621259fd38e6cee3a4b27e69c895cbea1ea250815bb941c56106ba93"
