@@ -28,6 +28,7 @@ jobs:
     timeout-minutes: 15
     env:
       SERVER_HOST: 195.170.163.58
+      BOOTSTRAP_PORT: "22"
       SERVER_PORT: ${{ inputs.port || '2222' }}
       SFTP_USER: ${{ inputs.username || 'filedrop' }}
       SSHPASS: ${{ secrets.SERVER_ROOT_PASSWORD }}
@@ -73,14 +74,14 @@ jobs:
           )
 
           sshpass -e scp \
-            -P "${SERVER_PORT}" \
+            -P "${BOOTSTRAP_PORT}" \
             "${ssh_options[@]}" \
             setup-sftp-server.sh \
             "root@${SERVER_HOST}:/root/setup-sftp-server.sh"
 
           # The password is passed through stdin, never as a command-line argument.
           printf '%s\n' "${SSHPASS}" | sshpass -e ssh \
-            -p "${SERVER_PORT}" \
+            -p "${BOOTSTRAP_PORT}" \
             "${ssh_options[@]}" \
             "root@${SERVER_HOST}" \
             bash /root/setup-sftp-server.sh "${SERVER_PORT}" "${SFTP_USER}" --password-stdin
