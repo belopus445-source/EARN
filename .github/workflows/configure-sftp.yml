@@ -93,10 +93,10 @@ jobs:
           batch_file="${RUNNER_TEMP}/earn-sftp.batch"
           printf 'EARN SFTP health check\n' > "${check_file}"
           cat > "${batch_file}" <<EOF
-put ${check_file} /upload/earn-actions-health-check.txt
-ls -l /upload/earn-actions-health-check.txt
-rm /upload/earn-actions-health-check.txt
-EOF
+          put ${check_file} /upload/earn-actions-health-check.txt
+          ls -l /upload/earn-actions-health-check.txt
+          rm /upload/earn-actions-health-check.txt
+          EOF
 
           ssh_options=(
             -o StrictHostKeyChecking=no
