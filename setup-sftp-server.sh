@@ -52,6 +52,8 @@ if [[ "${PASSWORD_MODE}" == "--password-stdin" ]]; then
         exit 1
     fi
     printf '%s:%s\n' "${UPLOAD_USER}" "${UPLOAD_PASSWORD}" | chpasswd
+    # useradd initially creates a locked account; make the new password usable.
+    passwd -u "${UPLOAD_USER}" >/dev/null 2>&1 || true
     unset UPLOAD_PASSWORD
 else
     echo "Set the SFTP password for ${UPLOAD_USER}."

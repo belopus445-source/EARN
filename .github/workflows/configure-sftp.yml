@@ -143,9 +143,17 @@ jobs:
             -b "${batch_file}" \
             "${SFTP_USER}@${SERVER_HOST}" \
             2>"${health_log}"; then
-            details="$(tr '\n' ' ' < "${health_log}" | tr -cd '[:print:]' | cut -c1-700)"
-            echo "SFTP health check failed; diagnostic follows: ${details}" >&2
-            echo "::error file=.github/workflows/configure-sftp.yml,line=1::SFTP health check failed: ${details}"
+            server_debug_log="${RUNNER_TEMP}/sftp-server-debug.log"
+            sshpass -e ssh \
+              -p "${SERVER_PORT}" \
+              "${ssh_options[@]}" \
+              "root@${SERVER_HOST}" \
+              "passwd -S '${SFTP_USER}'; id '${SFTP_USER}'; stat -c '%A %U %G %n' /srv/${SFTP_USER} /srv/${SFTP_USER}/upload; sshd -T -C user=${SFTP_USER},host=localhost,addr=127.0.0.1 | grep -E '^(passwordauthentication|pubkeyauthentication|usepam|forcecommand|chrootdirectory) '" \
+              >"${server_debug_log}" 2>&1 || true
+            details="$(tr '\n' ' ' < "${health_log}" | tr -cd '[:print:]' | cut -c1-450)"
+            server_details="$(tr '\n' ' ' < "${server_debug_log}" | tr -cd '[:print:]' | cut -c1-450)"
+            echo "SFTP health check failed; diagnostic follows: ${details} Server state: ${server_details}" >&2
+            echo "::error file=.github/workflows/configure-sftp.yml,line=1::SFTP health check failed: ${details} Server state: ${server_details}"
             exit 255
           fi
 
@@ -156,6 +164,8 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: sftp-health-diagnostics-${{ github.run_id }}
-          path: ${{ runner.temp }}/sftp-health-debug.log
+          path: |
+            ${{ runner.temp }}/sftp-health-debug.log
+            ${{ runner.temp }}/sftp-server-debug.log
           if-no-files-found: ignore
           retention-days: 1
