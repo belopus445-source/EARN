@@ -21,8 +21,8 @@ set "EXCLUDE_DIR_4="
 rem SFTP server settings. Run setup-sftp-server.sh on the server first.
 set "SERVER_HOST=195.170.163.58"
 set "SERVER_PORT=22"
-set "SERVER_USER=filedrop"
-set "SERVER_REMOTE_DIR=/upload"
+set "SERVER_USER=root"
+set "SERVER_REMOTE_DIR=/root"
 set "SERVER_ARCHIVE_NAME=source-upload.zip"
 
 rem Leave blank to enter the password through a hidden prompt at upload time.

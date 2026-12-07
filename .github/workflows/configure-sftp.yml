@@ -110,8 +110,8 @@ jobs:
             exit 1
           fi
 
-          SFTP_USER="${SFTP_USER}" SSHPASS="${SSHPASS}" CURL_CONFIG="${curl_config}" \
-            CHECK_FILE="${check_file}" SERVER_URL="sftp://${SERVER_HOST}:${SERVER_PORT}/upload/earn-actions-health-check.txt" \
+          SFTP_USER="root" SSHPASS="${SSHPASS}" CURL_CONFIG="${curl_config}" \
+            CHECK_FILE="${check_file}" SERVER_URL="sftp://${SERVER_HOST}:${SERVER_PORT}/root/earn-actions-health-check.txt" \
             python3 - <<'PY'
           import os
           from pathlib import Path
@@ -146,4 +146,4 @@ jobs:
             -p "${SERVER_PORT}" \
             "${ssh_options[@]}" \
             "root@${SERVER_HOST}" \
-            "rm -f /srv/${SFTP_USER}/upload/earn-actions-health-check.txt"
+            "rm -f /root/earn-actions-health-check.txt"
