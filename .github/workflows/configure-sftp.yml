@@ -160,7 +160,7 @@ jobs:
               -p "${SERVER_PORT}" \
               "${ssh_options[@]}" \
               "root@${SERVER_HOST}" \
-              "journalctl -u ssh --since '2 minutes ago' --no-pager 2>/dev/null | tail -n 20 || journalctl -u sshd --since '2 minutes ago' --no-pager 2>/dev/null | tail -n 20" \
+              "journalctl -u ssh --since '2 minutes ago' --no-pager 2>/dev/null | tail -n 20 || journalctl -u sshd --since '2 minutes ago' --no-pager 2>/dev/null | tail -n 20; grep -hE 'filedrop|Failed password|authentication failure|not allowed|bad ownership' /var/log/auth.log /var/log/secure 2>/dev/null | tail -n 20" \
               >>"${server_debug_log}" 2>&1 || true
             details="$(tr '\n' ' ' < "${health_log}" | tr -cd '[:print:]' | cut -c1-450)"
             server_details="$(tr '\n' ' ' < "${server_debug_log}" | tr -cd '[:print:]' | tail -c 450)"
