@@ -1,0 +1,108 @@
+name: Configure SFTP upload server
+
+on:
+  workflow_dispatch:
+    inputs:
+      port:
+        description: SSH/SFTP port to open and configure
+        required: true
+        default: "2222"
+      username:
+        description: Restricted SFTP account name
+        required: true
+        default: filedrop
+
+permissions:
+  contents: read
+
+jobs:
+  configure:
+    name: Configure and test SFTP
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SERVER_HOST: 195.170.163.58
+      SERVER_PORT: ${{ inputs.port }}
+      SFTP_USER: ${{ inputs.username }}
+      SSHPASS: ${{ secrets.SERVER_ROOT_PASSWORD }}
+
+    steps:
+      - name: Check out server setup script
+        uses: actions/checkout@v4
+
+      - name: Validate protected inputs
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          if [[ -z "${SSHPASS:-}" ]]; then
+            echo "ERROR: add the SERVER_ROOT_PASSWORD repository secret before running this workflow." >&2
+            exit 1
+          fi
+          if [[ ! "${SERVER_PORT}" =~ ^[0-9]{1,5}$ ]] || (( SERVER_PORT < 1 || SERVER_PORT > 65535 )); then
+            echo "ERROR: port must be a number from 1 through 65535." >&2
+            exit 1
+          fi
+          if [[ ! "${SFTP_USER}" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]]; then
+            echo "ERROR: username contains unsupported characters." >&2
+            exit 1
+          fi
+
+      - name: Install sshpass
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends sshpass
+
+      - name: Install OpenSSH SFTP configuration
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          ssh_options=(
+            -o StrictHostKeyChecking=no
+            -o UserKnownHostsFile=/dev/null
+            -o PreferredAuthentications=password
+            -o PubkeyAuthentication=no
+            -o ConnectTimeout=20
+          )
+
+          sshpass -e scp \
+            -P "${SERVER_PORT}" \
+            "${ssh_options[@]}" \
+            setup-sftp-server.sh \
+            "root@${SERVER_HOST}:/root/setup-sftp-server.sh"
+
+          # The password is passed through stdin, never as a command-line argument.
+          printf '%s\n' "${SSHPASS}" | sshpass -e ssh \
+            -p "${SERVER_PORT}" \
+            "${ssh_options[@]}" \
+            "root@${SERVER_HOST}" \
+            bash /root/setup-sftp-server.sh "${SERVER_PORT}" "${SFTP_USER}" --password-stdin
+
+      - name: Upload and remove an SFTP health-check file
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          check_file="${RUNNER_TEMP}/earn-sftp-health-check.txt"
+          batch_file="${RUNNER_TEMP}/earn-sftp.batch"
+          printf 'EARN SFTP health check\n' > "${check_file}"
+          cat > "${batch_file}" <<EOF
+put ${check_file} /upload/earn-actions-health-check.txt
+ls -l /upload/earn-actions-health-check.txt
+rm /upload/earn-actions-health-check.txt
+EOF
+
+          ssh_options=(
+            -o StrictHostKeyChecking=no
+            -o UserKnownHostsFile=/dev/null
+            -o PreferredAuthentications=password
+            -o PubkeyAuthentication=no
+            -o ConnectTimeout=20
+          )
+          sshpass -e sftp \
+            -P "${SERVER_PORT}" \
+            "${ssh_options[@]}" \
+            -b "${batch_file}" \
+            "${SFTP_USER}@${SERVER_HOST}"
+
+          rm -f "${check_file}" "${batch_file}"
