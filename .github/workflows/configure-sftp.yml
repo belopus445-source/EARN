@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       port:
-        description: SFTP port to open and configure; SSH bootstrap uses port 22
+        description: SFTP port to open and configure; bootstrap tries SSH ports 22 and 2222
         required: true
         default: "22"
       username:
@@ -28,7 +28,7 @@ jobs:
     timeout-minutes: 15
     env:
       SERVER_HOST: 195.170.163.58
-      BOOTSTRAP_PORT: "22"
+      BOOTSTRAP_PORTS: "22 2222"
       SERVER_PORT: ${{ inputs.port || '22' }}
       SFTP_USER: ${{ inputs.username || 'filedrop' }}
       SSHPASS: ${{ secrets.SERVER_ROOT_PASSWORD }}
@@ -75,12 +75,19 @@ jobs:
             -o ConnectTimeout=20
           )
 
-          if ! sshpass -e scp \
-            -P "${BOOTSTRAP_PORT}" \
-            "${ssh_options[@]}" \
-            setup-sftp-server.sh \
-            "root@${SERVER_HOST}:/root/setup-sftp-server.sh" \
-            2>"${debug_log}"; then
+          bootstrap_port=""
+          for candidate_port in ${BOOTSTRAP_PORTS}; do
+            if sshpass -e scp \
+              -P "${candidate_port}" \
+              "${ssh_options[@]}" \
+              setup-sftp-server.sh \
+              "root@${SERVER_HOST}:/root/setup-sftp-server.sh" \
+              2>>"${debug_log}"; then
+              bootstrap_port="${candidate_port}"
+              break
+            fi
+          done
+          if [[ -z "${bootstrap_port}" ]]; then
             details="$(tr '\n' ' ' < "${debug_log}" | tr -cd '[:print:]' | cut -c1-700)"
             echo "SCP bootstrap failed; diagnostic follows: ${details}" >&2
             echo "::error file=.github/workflows/configure-sftp.yml,line=1::SCP bootstrap failed: ${details}"
@@ -89,7 +96,7 @@ jobs:
 
           # The password is passed through stdin, never as a command-line argument.
           if ! printf '%s\n' "${SSHPASS}" | sshpass -e ssh \
-            -p "${BOOTSTRAP_PORT}" \
+            -p "${bootstrap_port}" \
             "${ssh_options[@]}" \
             "root@${SERVER_HOST}" \
             bash /root/setup-sftp-server.sh "${SERVER_PORT}" "${SFTP_USER}" --password-stdin \
