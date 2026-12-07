@@ -144,7 +144,7 @@ jobs:
               'url = ' + curl_quote(os.environ['SERVER_URL']),
               'insecure',
           ]
-          Path(os.environ['CURL_CONFIG']).write_text('\\n'.join(lines) + '\\n', encoding='utf-8')
+          Path(os.environ['CURL_CONFIG']).write_text('\n'.join(lines) + '\n', encoding='utf-8')
           PY
 
           ssh_options=(
