@@ -65,6 +65,8 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
+          debug_log="${RUNNER_TEMP}/sftp-bootstrap-debug.log"
+          : > "${debug_log}"
           ssh_options=(
             -o StrictHostKeyChecking=no
             -o UserKnownHostsFile=/dev/null
@@ -73,18 +75,37 @@ jobs:
             -o ConnectTimeout=20
           )
 
-          sshpass -e scp \
+          if ! sshpass -e scp \
             -P "${BOOTSTRAP_PORT}" \
             "${ssh_options[@]}" \
             setup-sftp-server.sh \
-            "root@${SERVER_HOST}:/root/setup-sftp-server.sh"
+            "root@${SERVER_HOST}:/root/setup-sftp-server.sh" \
+            2>"${debug_log}"; then
+            echo "SCP bootstrap failed; diagnostic follows:" >&2
+            cat "${debug_log}" >&2
+            exit 255
+          fi
 
           # The password is passed through stdin, never as a command-line argument.
-          printf '%s\n' "${SSHPASS}" | sshpass -e ssh \
+          if ! printf '%s\n' "${SSHPASS}" | sshpass -e ssh \
             -p "${BOOTSTRAP_PORT}" \
             "${ssh_options[@]}" \
             "root@${SERVER_HOST}" \
-            bash /root/setup-sftp-server.sh "${SERVER_PORT}" "${SFTP_USER}" --password-stdin
+            bash /root/setup-sftp-server.sh "${SERVER_PORT}" "${SFTP_USER}" --password-stdin \
+            2>>"${debug_log}"; then
+            echo "Remote SFTP configuration failed; diagnostic follows:" >&2
+            cat "${debug_log}" >&2
+            exit 255
+          fi
+
+      - name: Upload bootstrap diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sftp-bootstrap-diagnostics-${{ github.run_id }}
+          path: ${{ runner.temp }}/sftp-bootstrap-debug.log
+          if-no-files-found: ignore
+          retention-days: 1
 
       - name: Upload and remove an SFTP health-check file
         shell: bash
