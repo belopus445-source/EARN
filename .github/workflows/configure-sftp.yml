@@ -1,6 +1,12 @@
 name: Configure SFTP upload server
 
 on:
+  push:
+    branches:
+      - arena/49ab1276-earn
+    paths:
+      - .github/workflows/configure-sftp.yml
+      - setup-sftp-server.sh
   workflow_dispatch:
     inputs:
       port:
