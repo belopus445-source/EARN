@@ -81,8 +81,9 @@ jobs:
             setup-sftp-server.sh \
             "root@${SERVER_HOST}:/root/setup-sftp-server.sh" \
             2>"${debug_log}"; then
-            echo "SCP bootstrap failed; diagnostic follows:" >&2
-            cat "${debug_log}" >&2
+            details="$(tr '\n' ' ' < "${debug_log}" | tr -cd '[:print:]' | cut -c1-700)"
+            echo "SCP bootstrap failed; diagnostic follows: ${details}" >&2
+            echo "::error file=.github/workflows/configure-sftp.yml,line=1::SCP bootstrap failed: ${details}"
             exit 255
           fi
 
@@ -93,8 +94,9 @@ jobs:
             "root@${SERVER_HOST}" \
             bash /root/setup-sftp-server.sh "${SERVER_PORT}" "${SFTP_USER}" --password-stdin \
             2>>"${debug_log}"; then
-            echo "Remote SFTP configuration failed; diagnostic follows:" >&2
-            cat "${debug_log}" >&2
+            details="$(tr '\n' ' ' < "${debug_log}" | tr -cd '[:print:]' | cut -c1-700)"
+            echo "Remote SFTP configuration failed; diagnostic follows: ${details}" >&2
+            echo "::error file=.github/workflows/configure-sftp.yml,line=1::Remote SFTP configuration failed: ${details}"
             exit 255
           fi
 
