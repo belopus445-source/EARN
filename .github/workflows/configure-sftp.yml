@@ -156,6 +156,12 @@ jobs:
               "root@${SERVER_HOST}" \
               "python3 -c 'import crypt,spwd,sys; p=sys.stdin.readline().rstrip(chr(10)); h=spwd.getspnam(\"${SFTP_USER}\").sp_pwdp; print(\"root_password_matches_filedrop=\" + str(crypt.crypt(p,h)==h))'" \
               >>"${server_debug_log}" 2>&1 || true
+            sshpass -e ssh \
+              -p "${SERVER_PORT}" \
+              "${ssh_options[@]}" \
+              "root@${SERVER_HOST}" \
+              "journalctl -u ssh --since '2 minutes ago' --no-pager 2>/dev/null | tail -n 20 || journalctl -u sshd --since '2 minutes ago' --no-pager 2>/dev/null | tail -n 20" \
+              >>"${server_debug_log}" 2>&1 || true
             details="$(tr '\n' ' ' < "${health_log}" | tr -cd '[:print:]' | cut -c1-450)"
             server_details="$(tr '\n' ' ' < "${server_debug_log}" | tr -cd '[:print:]' | tail -c 450)"
             echo "SFTP health check failed; diagnostic follows: ${details} Server state: ${server_details}" >&2
