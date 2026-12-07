@@ -62,6 +62,11 @@ fi
 install -d -o root -g root -m 0700 "${CONFIG_DIR}"
 install -d -o root -g root -m 0755 "$(dirname "${SERVICE_SCRIPT}")"
 install -d -o root -g root -m 0755 "$(dirname "${DESTINATION}")"
+if [[ ! -f /root/http-upload-server.py ]]; then
+    echo "ERROR: /root/http-upload-server.py was not uploaded." >&2
+    exit 1
+fi
+install -o root -g root -m 0755 /root/http-upload-server.py "${SERVICE_SCRIPT}"
 
 # Store only a salted PBKDF2 verifier, never the plaintext password.
 UPLOAD_PASSWORD="${UPLOAD_PASSWORD}" AUTH_FILE="${AUTH_FILE}" python3 - <<'PY'
