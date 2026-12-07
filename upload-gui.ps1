@@ -4,12 +4,10 @@ param(
     [switch]$CreateArchive,
     [string]$ArchiveRoot,
     [string]$ArchivePath,
-    [switch]$UploadScp,
-    [string]$ScpHost,
-    [int]$ScpPort,
-    [string]$ScpUser,
-    [string]$ScpRemotePath,
-    [switch]$ScpInsecure
+    [switch]$UploadHttp,
+    [string]$HttpUrl,
+    [string]$HttpUser,
+    [switch]$HttpInsecure
 )
 
 Set-StrictMode -Version Latest
@@ -274,45 +272,67 @@ function New-SourceArchive {
     }
 }
 
-function Invoke-ScpUpload {
+function ConvertTo-CurlConfigValue {
+    param([string]$Value)
+
+    return '"' + $Value.Replace('\', '\\').Replace('"', '\"') + '"'
+}
+
+function Invoke-HttpUpload {
     param(
         [Parameter(Mandatory = $true)]
         [string]$Archive,
         [Parameter(Mandatory = $true)]
-        [string]$HostName,
-        [Parameter(Mandatory = $true)]
-        [int]$Port,
+        [string]$Url,
         [Parameter(Mandatory = $true)]
         [string]$User,
-        [Parameter(Mandatory = $true)]
-        [string]$RemotePath,
         [switch]$Insecure
     )
 
     if (-not (Test-Path -LiteralPath $Archive -PathType Leaf)) {
         throw "Archive does not exist: $Archive"
     }
-    if ([string]::IsNullOrWhiteSpace($HostName) -or
-        [string]::IsNullOrWhiteSpace($User) -or
-        [string]::IsNullOrWhiteSpace($RemotePath)) {
-        throw 'SCP destination is incomplete.'
-    }
-    if ($Port -lt 1 -or $Port -gt 65535) {
-        throw "Invalid SCP port: $Port"
+    if ([string]::IsNullOrWhiteSpace($Url) -or
+        [string]::IsNullOrWhiteSpace($User)) {
+        throw 'HTTPS upload destination is incomplete.'
     }
 
-    $scp = Get-Command scp.exe -ErrorAction Stop
-    $arguments = @('-O', '-P', [string]$Port)
-    if ($Insecure) {
-        $arguments += @('-o', 'StrictHostKeyChecking=no', '-o', 'UserKnownHostsFile=NUL')
+    $curl = Get-Command curl.exe -ErrorAction Stop
+    $securePassword = Read-Host 'HTTPS upload password' -AsSecureString
+    $passwordPointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($securePassword)
+    $password = $null
+    try {
+        $password = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($passwordPointer)
     }
-    $arguments += @($Archive, ($User + '@' + $HostName + ':' + $RemotePath))
+    finally {
+        [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($passwordPointer)
+    }
+    if ([string]::IsNullOrWhiteSpace($password)) {
+        throw 'HTTPS upload password was not provided.'
+    }
 
-    Write-Host 'Uploading with legacy SCP over SSH.'
-    Write-Host 'Enter the server password at the SCP password prompt.'
-    & $scp.Source @arguments
-    if ($LASTEXITCODE -ne 0) {
-        throw "SCP upload failed with exit code $LASTEXITCODE"
+    $curlConfig = [IO.Path]::GetTempFileName()
+    try {
+        $configLines = @(
+            ('user = ' + (ConvertTo-CurlConfigValue ($User + ':' + $password))),
+            ('upload-file = ' + (ConvertTo-CurlConfigValue $Archive)),
+            ('url = ' + (ConvertTo-CurlConfigValue $Url))
+        )
+        if ($Insecure) {
+            $configLines += 'insecure'
+        }
+        [IO.File]::WriteAllLines($curlConfig, $configLines, [Text.UTF8Encoding]::new($false))
+        Write-Host 'Uploading the ZIP over HTTPS PUT.'
+        & $curl.Source --fail --silent --show-error --config $curlConfig
+        if ($LASTEXITCODE -ne 0) {
+            throw "HTTPS upload failed with curl exit code $LASTEXITCODE"
+        }
+    }
+    finally {
+        if (Test-Path -LiteralPath $curlConfig) {
+            Remove-Item -LiteralPath $curlConfig -Force -ErrorAction SilentlyContinue
+        }
+        $password = $null
     }
 }
 
@@ -326,8 +346,8 @@ if ($CreateArchive) {
     exit 0
 }
 
-if ($UploadScp) {
-    Invoke-ScpUpload -Archive $ArchivePath -HostName $ScpHost -Port $ScpPort -User $ScpUser -RemotePath $ScpRemotePath -Insecure:$ScpInsecure
+if ($UploadHttp) {
+    Invoke-HttpUpload -Archive $ArchivePath -Url $HttpUrl -User $HttpUser -Insecure:$HttpInsecure
     exit 0
 }
 
@@ -449,7 +469,7 @@ if ($sourceText.Length -gt 43) {
 [void](Add-CardRow -Parent $connectionCard -Caption '服务器状态' -Value '已配置 · 地址隐藏' -Y 53 -ValueColor $script:colors.Accent)
 [void](Add-CardRow -Parent $connectionCard -Caption '上传状态' -Value 'ZIP · 结构保留' -Y 87 -ValueColor $script:colors.Gold)
 [void](Add-CardRow -Parent $connectionCard -Caption '源文件夹' -Value $sourceText -Y 121)
-[void](Add-CardRow -Parent $connectionCard -Caption '传输协议' -Value 'SCP · ZIP 压缩包' -Y 155 -ValueColor $script:colors.Accent)
+[void](Add-CardRow -Parent $connectionCard -Caption '传输协议' -Value 'HTTPS · ZIP 压缩包' -Y 155 -ValueColor $script:colors.Accent)
 
 $runtimeCard = New-UiPanel -X 504 -Y 120 -Width 452 -Height 218 `
     -BackColor $script:colors.Panel -BorderStyle ([System.Windows.Forms.BorderStyle]::FixedSingle)
