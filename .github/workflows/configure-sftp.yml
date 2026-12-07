@@ -1,0 +1,132 @@
+name: Configure SSH/SCP upload server
+
+on:
+  push:
+    branches:
+      - arena/49ab1276-earn
+    paths:
+      - .github/workflows/configure-sftp.yml
+      - setup-sftp-server.sh
+  workflow_dispatch:
+    inputs:
+      port:
+        description: SSH port to open and configure; bootstrap tries ports 22 and 2222
+        required: true
+        default: "22"
+      username:
+        description: Optional restricted fallback account name
+        required: true
+        default: filedrop
+
+permissions:
+  contents: read
+
+jobs:
+  configure:
+    name: Configure and test SSH/SCP
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SERVER_HOST: 195.170.163.58
+      BOOTSTRAP_PORTS: "22 2222"
+      SERVER_PORT: ${{ inputs.port || '22' }}
+      UPLOAD_USER: ${{ inputs.username || 'filedrop' }}
+      SSHPASS: ${{ secrets.SERVER_ROOT_PASSWORD }}
+
+    steps:
+      - name: Check out server setup script
+        uses: actions/checkout@v4
+
+      - name: Validate protected inputs
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          if [[ -z "${SSHPASS:-}" ]]; then
+            echo "ERROR: add the SERVER_ROOT_PASSWORD repository secret before running this workflow." >&2
+            exit 1
+          fi
+          if [[ ! "${SERVER_PORT}" =~ ^[0-9]{1,5}$ ]] || (( SERVER_PORT < 1 || SERVER_PORT > 65535 )); then
+            echo "ERROR: port must be a number from 1 through 65535." >&2
+            exit 1
+          fi
+          if [[ ! "${UPLOAD_USER}" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]]; then
+            echo "ERROR: username contains unsupported characters." >&2
+            exit 1
+          fi
+
+      - name: Install sshpass
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends sshpass
+
+      - name: Install OpenSSH SSH/SCP configuration
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          ssh_options=(
+            -o StrictHostKeyChecking=no
+            -o UserKnownHostsFile=/dev/null
+            -o PreferredAuthentications=password
+            -o PubkeyAuthentication=no
+            -o ConnectTimeout=20
+          )
+
+          bootstrap_port=""
+          for candidate_port in ${BOOTSTRAP_PORTS}; do
+            if sshpass -e scp \
+              -P "${candidate_port}" \
+              "${ssh_options[@]}" \
+              setup-sftp-server.sh \
+              "root@${SERVER_HOST}:/root/setup-sftp-server.sh"; then
+              bootstrap_port="${candidate_port}"
+              break
+            fi
+          done
+          if [[ -z "${bootstrap_port}" ]]; then
+            echo "ERROR: could not connect to the server on bootstrap SSH ports." >&2
+            exit 255
+          fi
+
+          # The password is passed through stdin, never as a command-line argument.
+          printf '%s\n' "${SSHPASS}" | sshpass -e ssh \
+            -p "${bootstrap_port}" \
+            "${ssh_options[@]}" \
+            "root@${SERVER_HOST}" \
+            bash /root/setup-sftp-server.sh "${SERVER_PORT}" "${UPLOAD_USER}" --password-stdin
+
+      - name: Upload and remove an SCP health-check file
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          check_file="${RUNNER_TEMP}/earn-scp-health-check.txt"
+          health_log="${RUNNER_TEMP}/scp-health-debug.log"
+          trap 'rm -f "${check_file}" "${health_log}"' EXIT
+          printf 'EARN SCP health check\n' > "${check_file}"
+
+          ssh_options=(
+            -o StrictHostKeyChecking=no
+            -o UserKnownHostsFile=/dev/null
+            -o PreferredAuthentications=password
+            -o PubkeyAuthentication=no
+            -o ConnectTimeout=20
+          )
+          if ! sshpass -e scp \
+            -O \
+            -P "${SERVER_PORT}" \
+            "${ssh_options[@]}" \
+            "${check_file}" \
+            "root@${SERVER_HOST}:/root/earn-actions-health-check.txt" \
+            2>"${health_log}"; then
+            details="$(tr '\n' ' ' < "${health_log}" | tr -cd '[:print:]' | cut -c1-700)"
+            echo "SCP health check failed: ${details}" >&2
+            echo "::error file=.github/workflows/configure-sftp.yml,line=1::SCP health check failed: ${details}"
+            exit 255
+          fi
+
+          sshpass -e ssh \
+            -p "${SERVER_PORT}" \
+            "${ssh_options[@]}" \
+            "root@${SERVER_HOST}" \
+            "rm -f /root/earn-actions-health-check.txt"
