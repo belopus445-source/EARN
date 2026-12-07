@@ -28,8 +28,8 @@ jobs:
     timeout-minutes: 15
     env:
       SERVER_HOST: 195.170.163.58
-      SERVER_PORT: ${{ inputs.port }}
-      SFTP_USER: ${{ inputs.username }}
+      SERVER_PORT: ${{ inputs.port || '2222' }}
+      SFTP_USER: ${{ inputs.username || 'filedrop' }}
       SSHPASS: ${{ secrets.SERVER_ROOT_PASSWORD }}
 
     steps:
