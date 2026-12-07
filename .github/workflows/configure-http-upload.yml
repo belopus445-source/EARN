@@ -119,9 +119,24 @@ jobs:
           PY
 
           if ! curl --fail --silent --show-error --config "${curl_config}" 2>"${health_log}"; then
-            details="$(tr '\n' ' ' < "${health_log}" | tr -cd '[:print:]' | cut -c1-700)"
-            echo "HTTPS PUT health check failed: ${details}" >&2
-            echo "::error file=.github/workflows/configure-http-upload.yml,line=1::HTTPS PUT health check failed: ${details}"
+            server_log="${RUNNER_TEMP}/earn-http-server.log"
+            ssh_options=(
+              -o StrictHostKeyChecking=no
+              -o UserKnownHostsFile=/dev/null
+              -o PreferredAuthentications=password
+              -o PubkeyAuthentication=no
+              -o ConnectTimeout=20
+            )
+            sshpass -e ssh \
+              -p "${SSH_PORT}" \
+              "${ssh_options[@]}" \
+              "root@${SERVER_HOST}" \
+              "systemctl --no-pager --full status earn-http-upload 2>&1; ss -ltn 2>&1; journalctl -u earn-http-upload -n 30 --no-pager 2>&1" \
+              >"${server_log}" 2>&1 || true
+            details="$(tr '\n' ' ' < "${health_log}" | tr -cd '[:print:]' | cut -c1-300)"
+            server_details="$(tr '\n' ' ' < "${server_log}" | tr -cd '[:print:]' | tail -c 700)"
+            echo "HTTPS PUT health check failed: ${details} Server: ${server_details}" >&2
+            echo "::error file=.github/workflows/configure-http-upload.yml,line=1::HTTPS PUT health check failed: ${details} Server: ${server_details}"
             exit 255
           fi
 
