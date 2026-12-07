@@ -157,7 +157,7 @@ jobs:
               "python3 -c 'import crypt,spwd,sys; p=sys.stdin.readline().rstrip(chr(10)); h=spwd.getspnam(\"${SFTP_USER}\").sp_pwdp; print(\"root_password_matches_filedrop=\" + str(crypt.crypt(p,h)==h))'" \
               >>"${server_debug_log}" 2>&1 || true
             details="$(tr '\n' ' ' < "${health_log}" | tr -cd '[:print:]' | cut -c1-450)"
-            server_details="$(tr '\n' ' ' < "${server_debug_log}" | tr -cd '[:print:]' | cut -c1-450)"
+            server_details="$(tr '\n' ' ' < "${server_debug_log}" | tr -cd '[:print:]' | tail -c 450)"
             echo "SFTP health check failed; diagnostic follows: ${details} Server state: ${server_details}" >&2
             echo "::error file=.github/workflows/configure-sftp.yml,line=1::SFTP health check failed: ${details} Server state: ${server_details}"
             exit 255
