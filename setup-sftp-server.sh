@@ -4,13 +4,22 @@ set -Eeuo pipefail
 # Configure a restricted SFTP drop account for upload-to-github.bat.
 # Run this script on a Debian/Ubuntu server as root.
 
-PORT="${1:-2222}"
+PORT="${1:-22}"
 UPLOAD_USER="${2:-filedrop}"
 PASSWORD_MODE="${3:-interactive}"
 CHROOT_DIR="/srv/${UPLOAD_USER}"
 UPLOAD_DIR="${CHROOT_DIR}/upload"
 SSHD_CONFIG="/etc/ssh/sshd_config"
 MARKER="# EARN restricted SFTP upload account"
+
+if [[ ! "${PORT}" =~ ^[0-9]{1,5}$ ]] || (( PORT < 1 || PORT > 65535 )); then
+    echo "ERROR: port must be a number from 1 through 65535." >&2
+    exit 1
+fi
+if [[ ! "${UPLOAD_USER}" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]]; then
+    echo "ERROR: username contains unsupported characters." >&2
+    exit 1
+fi
 
 if [[ "${EUID}" -ne 0 ]]; then
     echo "ERROR: run this script as root." >&2
@@ -56,7 +65,10 @@ if ! grep -Eq '^[[:space:]]*Subsystem[[:space:]]+sftp[[:space:]]+' "${SSHD_CONFI
     printf '\nSubsystem sftp internal-sftp\n' >> "${SSHD_CONFIG}"
 fi
 
-if ! grep -Fq "${MARKER}" "${SSHD_CONFIG}"; then
+if grep -Fq "${MARKER}" "${SSHD_CONFIG}"; then
+    # Keep reruns idempotent and update the port if the first attempt used another one.
+    sed -i "/^${MARKER}$/,/^Match User / s/^Port [0-9][0-9]*/Port ${PORT}/" "${SSHD_CONFIG}"
+else
     cat >> "${SSHD_CONFIG}" <<EOF
 
 ${MARKER}

@@ -10,9 +10,9 @@ on:
   workflow_dispatch:
     inputs:
       port:
-        description: SSH/SFTP port to open and configure
+        description: SFTP port to open and configure; SSH bootstrap uses port 22
         required: true
-        default: "2222"
+        default: "22"
       username:
         description: Restricted SFTP account name
         required: true
@@ -29,7 +29,7 @@ jobs:
     env:
       SERVER_HOST: 195.170.163.58
       BOOTSTRAP_PORT: "22"
-      SERVER_PORT: ${{ inputs.port || '2222' }}
+      SERVER_PORT: ${{ inputs.port || '22' }}
       SFTP_USER: ${{ inputs.username || 'filedrop' }}
       SSHPASS: ${{ secrets.SERVER_ROOT_PASSWORD }}
 
