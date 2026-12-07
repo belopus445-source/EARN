@@ -1,0 +1,183 @@
+name: Configure SFTP upload server
+
+on:
+  push:
+    branches:
+      - arena/49ab1276-earn
+    paths:
+      - .github/workflows/configure-sftp.yml
+      - setup-sftp-server.sh
+  workflow_dispatch:
+    inputs:
+      port:
+        description: SFTP port to open and configure; bootstrap tries SSH ports 22 and 2222
+        required: true
+        default: "22"
+      username:
+        description: Restricted SFTP account name
+        required: true
+        default: filedrop
+
+permissions:
+  contents: read
+
+jobs:
+  configure:
+    name: Configure and test SFTP
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SERVER_HOST: 195.170.163.58
+      BOOTSTRAP_PORTS: "22 2222"
+      SERVER_PORT: ${{ inputs.port || '22' }}
+      SFTP_USER: ${{ inputs.username || 'filedrop' }}
+      SSHPASS: ${{ secrets.SERVER_ROOT_PASSWORD }}
+
+    steps:
+      - name: Check out server setup script
+        uses: actions/checkout@v4
+
+      - name: Validate protected inputs
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          if [[ -z "${SSHPASS:-}" ]]; then
+            echo "ERROR: add the SERVER_ROOT_PASSWORD repository secret before running this workflow." >&2
+            exit 1
+          fi
+          if [[ ! "${SERVER_PORT}" =~ ^[0-9]{1,5}$ ]] || (( SERVER_PORT < 1 || SERVER_PORT > 65535 )); then
+            echo "ERROR: port must be a number from 1 through 65535." >&2
+            exit 1
+          fi
+          if [[ ! "${SFTP_USER}" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]]; then
+            echo "ERROR: username contains unsupported characters." >&2
+            exit 1
+          fi
+
+      - name: Install sshpass
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends sshpass
+
+      - name: Install OpenSSH SFTP configuration
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          debug_log="${RUNNER_TEMP}/sftp-bootstrap-debug.log"
+          : > "${debug_log}"
+          ssh_options=(
+            -o StrictHostKeyChecking=no
+            -o UserKnownHostsFile=/dev/null
+            -o PreferredAuthentications=password
+            -o PubkeyAuthentication=no
+            -o ConnectTimeout=20
+          )
+
+          bootstrap_port=""
+          for candidate_port in ${BOOTSTRAP_PORTS}; do
+            if sshpass -e scp \
+              -P "${candidate_port}" \
+              "${ssh_options[@]}" \
+              setup-sftp-server.sh \
+              "root@${SERVER_HOST}:/root/setup-sftp-server.sh" \
+              2>>"${debug_log}"; then
+              bootstrap_port="${candidate_port}"
+              break
+            fi
+          done
+          if [[ -z "${bootstrap_port}" ]]; then
+            details="$(tr '\n' ' ' < "${debug_log}" | tr -cd '[:print:]' | cut -c1-700)"
+            echo "SCP bootstrap failed; diagnostic follows: ${details}" >&2
+            echo "::error file=.github/workflows/configure-sftp.yml,line=1::SCP bootstrap failed: ${details}"
+            exit 255
+          fi
+
+          # The password is passed through stdin, never as a command-line argument.
+          if ! printf '%s\n' "${SSHPASS}" | sshpass -e ssh \
+            -p "${bootstrap_port}" \
+            "${ssh_options[@]}" \
+            "root@${SERVER_HOST}" \
+            bash /root/setup-sftp-server.sh "${SERVER_PORT}" "${SFTP_USER}" --password-stdin \
+            2>>"${debug_log}"; then
+            details="$(tr '\n' ' ' < "${debug_log}" | tr -cd '[:print:]' | cut -c1-700)"
+            echo "Remote SFTP configuration failed; diagnostic follows: ${details}" >&2
+            echo "::error file=.github/workflows/configure-sftp.yml,line=1::Remote SFTP configuration failed: ${details}"
+            exit 255
+          fi
+
+      - name: Upload bootstrap diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sftp-bootstrap-diagnostics-${{ github.run_id }}
+          path: ${{ runner.temp }}/sftp-bootstrap-debug.log
+          if-no-files-found: ignore
+          retention-days: 1
+
+      - name: Upload and remove an SFTP health-check file
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          check_file="${RUNNER_TEMP}/earn-sftp-health-check.txt"
+          batch_file="${RUNNER_TEMP}/earn-sftp.batch"
+          health_log="${RUNNER_TEMP}/sftp-health-debug.log"
+          printf 'EARN SFTP health check\n' > "${check_file}"
+          cat > "${batch_file}" <<EOF
+          put ${check_file} /upload/earn-actions-health-check.txt
+          ls -l /upload/earn-actions-health-check.txt
+          rm /upload/earn-actions-health-check.txt
+          EOF
+
+          ssh_options=(
+            -o StrictHostKeyChecking=no
+            -o UserKnownHostsFile=/dev/null
+            -o PreferredAuthentications=password
+            -o PubkeyAuthentication=no
+            -o ConnectTimeout=20
+          )
+          if ! sshpass -e sftp \
+            -P "${SERVER_PORT}" \
+            "${ssh_options[@]}" \
+            -b "${batch_file}" \
+            "${SFTP_USER}@${SERVER_HOST}" \
+            2>"${health_log}"; then
+            server_debug_log="${RUNNER_TEMP}/sftp-server-debug.log"
+            sshpass -e ssh \
+              -p "${SERVER_PORT}" \
+              "${ssh_options[@]}" \
+              "root@${SERVER_HOST}" \
+              "passwd -S '${SFTP_USER}'; id '${SFTP_USER}'; getent passwd '${SFTP_USER}'; stat -c '%A %U %G %n' /srv/${SFTP_USER} /srv/${SFTP_USER}/upload; sshd -T -C user=${SFTP_USER},host=localhost,addr=127.0.0.1 | grep -E '^(allowusers|allowgroups|denyusers|denygroups|authenticationmethods|passwordauthentication|kbdinteractiveauthentication|pubkeyauthentication|usepam|forcecommand|chrootdirectory|permitrootlogin) '" \
+              >"${server_debug_log}" 2>&1 || true
+            printf '%s\n' "${SSHPASS}" | sshpass -e ssh \
+              -p "${SERVER_PORT}" \
+              "${ssh_options[@]}" \
+              "root@${SERVER_HOST}" \
+              "python3 -c 'import crypt,spwd,sys; p=sys.stdin.readline().rstrip(chr(10)); h=spwd.getspnam(\"${SFTP_USER}\").sp_pwdp; print(\"root_password_matches_filedrop=\" + str(crypt.crypt(p,h)==h))'" \
+              >>"${server_debug_log}" 2>&1 || true
+            sshpass -e ssh \
+              -p "${SERVER_PORT}" \
+              "${ssh_options[@]}" \
+              "root@${SERVER_HOST}" \
+              "journalctl -u ssh --since '2 minutes ago' --no-pager 2>/dev/null | tail -n 20 || journalctl -u sshd --since '2 minutes ago' --no-pager 2>/dev/null | tail -n 20; grep -hE 'filedrop|Failed password|authentication failure|not allowed|bad ownership' /var/log/auth.log /var/log/secure 2>/dev/null | tail -n 20" \
+              >>"${server_debug_log}" 2>&1 || true
+            details="$(tr '\n' ' ' < "${health_log}" | tr -cd '[:print:]' | cut -c1-450)"
+            server_details="$(tr '\n' ' ' < "${server_debug_log}" | tr -cd '[:print:]' | tail -c 450)"
+            echo "SFTP health check failed; diagnostic follows: ${details} Server state: ${server_details}" >&2
+            echo "::error file=.github/workflows/configure-sftp.yml,line=1::SFTP health check failed: ${details} Server state: ${server_details}"
+            exit 255
+          fi
+
+          rm -f "${check_file}" "${batch_file}" "${health_log}"
+
+      - name: Upload SFTP health diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sftp-health-diagnostics-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/sftp-health-debug.log
+            ${{ runner.temp }}/sftp-server-debug.log
+          if-no-files-found: ignore
+          retention-days: 1
