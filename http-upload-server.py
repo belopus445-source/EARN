@@ -8,10 +8,12 @@ import binascii
 import hashlib
 import hmac
 import html
+import json
 import os
 import secrets
 import ssl
 import tempfile
+import threading
 import time
 from http import HTTPStatus
 from http.cookies import SimpleCookie
@@ -51,6 +53,16 @@ ARCHIVE_SUFFIXES = (
     ".zip",
     ".zst",
 )
+UPLOAD_STATE_LOCK = threading.Lock()
+UPLOAD_STATE = {
+    "state": "idle",
+    "filename": Path(UPLOAD_PATH).name,
+    "received": 0,
+    "total": 0,
+    "started_at": 0.0,
+    "finished_at": 0.0,
+    "error": "",
+}
 
 
 def read_auth() -> tuple[str, bytes, bytes]:
@@ -104,6 +116,24 @@ def verify_web_password(password: str) -> bool:
         PBKDF2_ROUNDS,
     )
     return hmac.compare_digest(actual_hash, WEB_PASSWORD_HASH)
+
+
+def update_upload_state(**changes: object) -> None:
+    with UPLOAD_STATE_LOCK:
+        UPLOAD_STATE.update(changes)
+
+
+def get_upload_status() -> dict[str, object]:
+    with UPLOAD_STATE_LOCK:
+        status = dict(UPLOAD_STATE)
+    total = int(status["total"])
+    received = int(status["received"])
+    percent = 0
+    if total > 0:
+        percent = min(100, max(0, round(received * 100 / total, 2)))
+    status["active"] = status["state"] == "uploading"
+    status["percent"] = percent
+    return status
 
 
 def archive_path(name: str) -> Path | None:
@@ -164,6 +194,13 @@ table {{ width:100%; border-collapse:collapse; }}
 th,td {{ text-align:left; padding:13px 8px; border-bottom:1px solid #344262; }}
 a {{ color:#77e7c2; }}
 .actions {{ display:flex; gap:12px; align-items:center; margin-bottom:20px; }}
+.upload-card {{ margin-top:20px; }}
+.upload-heading {{ display:flex; justify-content:space-between; gap:12px; align-items:center; margin-bottom:10px; }}
+.progress-track {{ width:100%; height:18px; overflow:hidden; border-radius:999px; background:#0b1020; border:1px solid #3b4b73; }}
+.progress-fill {{ width:0%; height:100%; border-radius:inherit; background:linear-gradient(90deg,#5be0b6,#77e7c2); transition:width .25s ease; }}
+.progress-fill.complete {{ background:#77e7c2; }}
+.progress-fill.error {{ background:#ff718b; }}
+.progress-meta {{ display:flex; justify-content:space-between; gap:12px; margin-top:8px; }}
 </style></head><body>{body}</body></html>"""
     return document.encode("utf-8")
 
@@ -186,6 +223,15 @@ class UploadHandler(BaseHTTPRequestHandler):
                 self.send_header(key, value)
         self.end_headers()
         self.wfile.write(body)
+
+    def send_json(self, status: HTTPStatus, payload: dict[str, object]) -> None:
+        body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        self.send_bytes(
+            status,
+            body,
+            "application/json; charset=utf-8",
+            {"Cache-Control": "no-store"},
+        )
 
     def send_error_text(self, status: HTTPStatus, message: str) -> None:
         self.send_bytes(status, (message + "\n").encode("utf-8"))
@@ -243,7 +289,76 @@ class UploadHandler(BaseHTTPRequestHandler):
         )
         body = f"""<div class="card"><div class="actions"><h1 style="margin:0">EARN archives</h1>
 <a class="button" href="/logout">Выйти</a></div>
-<p class="muted">Архивы из каталога /root. Нажмите на имя, чтобы скачать файл.</p>{table}</div>"""
+<p class="muted">Архивы из каталога /root. Нажмите на имя, чтобы скачать файл.</p>{table}</div>
+<div class="card upload-card">
+<div class="upload-heading"><h2 style="margin:0">Загрузка архива</h2><span id="uploadState" class="muted">Ожидание</span></div>
+<div class="progress-track" role="progressbar" aria-label="Прогресс загрузки" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="uploadProgress" class="progress-fill"></div></div>
+<div class="progress-meta"><span id="uploadStatus" class="muted">Загрузка ещё не началась.</span><span id="uploadDetails" class="muted">0 B</span></div>
+<p class="muted">Прогресс обновляется автоматически во время загрузки через BAT.</p>
+</div>
+<script>
+(() => {{
+    const progress = document.getElementById('uploadProgress');
+    const progressTrack = progress.parentElement;
+    const stateLabel = document.getElementById('uploadState');
+    const statusLabel = document.getElementById('uploadStatus');
+    const detailsLabel = document.getElementById('uploadDetails');
+
+    function formatBytes(value) {{
+        let amount = Number(value) || 0;
+        const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+        let index = 0;
+        while (amount >= 1024 && index < units.length - 1) {{
+            amount /= 1024;
+            index += 1;
+        }}
+        return (index === 0 ? Math.round(amount) : amount.toFixed(1)) + ' ' + units[index];
+    }}
+
+    async function refreshUploadStatus() {{
+        try {{
+            const response = await fetch('/upload-status', {{
+                cache: 'no-store',
+                credentials: 'same-origin'
+            }});
+            if (!response.ok) {{
+                return;
+            }}
+            const status = await response.json();
+            const percent = Math.max(0, Math.min(100, Number(status.percent) || 0));
+            const received = Number(status.received) || 0;
+            const total = Number(status.total) || 0;
+            progress.style.width = percent + '%';
+            progressTrack.setAttribute('aria-valuenow', String(Math.round(percent)));
+            progress.classList.toggle('complete', status.state === 'completed');
+            progress.classList.toggle('error', status.state === 'error');
+
+            if (status.state === 'uploading') {{
+                stateLabel.textContent = 'Идёт загрузка';
+                statusLabel.textContent = 'Загружается: ' + (status.filename || 'архив');
+                detailsLabel.textContent = formatBytes(received) + ' из ' + formatBytes(total) + ' (' + Math.round(percent) + '%)';
+            }} else if (status.state === 'completed') {{
+                stateLabel.textContent = 'Готово';
+                statusLabel.textContent = 'Последняя загрузка завершена';
+                detailsLabel.textContent = formatBytes(received) + ' из ' + formatBytes(total) + ' (100%)';
+            }} else if (status.state === 'error') {{
+                stateLabel.textContent = 'Ошибка';
+                statusLabel.textContent = 'Последняя загрузка завершилась ошибкой';
+                detailsLabel.textContent = formatBytes(received) + ' из ' + formatBytes(total);
+            }} else {{
+                stateLabel.textContent = 'Ожидание';
+                statusLabel.textContent = 'Загрузка ещё не началась.';
+                detailsLabel.textContent = '0 B';
+            }}
+        }} catch (_error) {{
+            // A temporary polling error must not hide the archive list.
+        }}
+    }}
+
+    refreshUploadStatus();
+    window.setInterval(refreshUploadStatus, 1000);
+}})();
+</script>"""
         return page_shell("Архивы — EARN", body)
 
     def check_put_request(self) -> bool:
@@ -274,6 +389,12 @@ class UploadHandler(BaseHTTPRequestHandler):
         path = urlsplit(self.path).path
         if path == "/health":
             self.send_bytes(HTTPStatus.OK, b"OK\n")
+            return
+        if path == "/upload-status":
+            if not self.logged_in():
+                self.send_json(HTTPStatus.UNAUTHORIZED, {"error": "login_required"})
+                return
+            self.send_json(HTTPStatus.OK, get_upload_status())
             return
         if path == "/logout":
             token = self.session_token()
@@ -340,9 +461,20 @@ class UploadHandler(BaseHTTPRequestHandler):
     def do_PUT(self) -> None:  # noqa: N802
         if not self.check_put_request():
             return
-        ARCHIVE_DIR.mkdir(parents=True, exist_ok=True)
+        upload_total = self.content_length
+        received = 0
+        update_upload_state(
+            state="uploading",
+            filename=Path(UPLOAD_PATH).name,
+            received=0,
+            total=upload_total,
+            started_at=time.time(),
+            finished_at=0.0,
+            error="",
+        )
         temporary_path: str | None = None
         try:
+            ARCHIVE_DIR.mkdir(parents=True, exist_ok=True)
             with tempfile.NamedTemporaryFile(
                 mode="wb",
                 prefix=".source-upload-",
@@ -351,18 +483,26 @@ class UploadHandler(BaseHTTPRequestHandler):
                 delete=False,
             ) as temporary:
                 temporary_path = temporary.name
-                remaining = self.content_length
+                remaining = upload_total
                 while remaining:
                     chunk = self.rfile.read(min(1024 * 1024, remaining))
                     if not chunk:
                         raise ConnectionError("upload ended before Content-Length")
                     temporary.write(chunk)
+                    received += len(chunk)
                     remaining -= len(chunk)
+                    update_upload_state(received=received)
                 temporary.flush()
                 os.fsync(temporary.fileno())
             os.chmod(temporary_path, 0o600)
             os.replace(temporary_path, DESTINATION)
             temporary_path = None
+            update_upload_state(
+                state="completed",
+                received=upload_total,
+                finished_at=time.time(),
+                error="",
+            )
             self.send_bytes(HTTPStatus.CREATED, b"")
         except Exception as exc:  # noqa: BLE001
             if temporary_path:
@@ -370,6 +510,12 @@ class UploadHandler(BaseHTTPRequestHandler):
                     os.unlink(temporary_path)
                 except OSError:
                     pass
+            update_upload_state(
+                state="error",
+                received=received,
+                finished_at=time.time(),
+                error="Upload failed",
+            )
             self.send_error_text(HTTPStatus.INTERNAL_SERVER_ERROR, "Upload failed")
             self.log_message("upload failed: %s", exc)
 
