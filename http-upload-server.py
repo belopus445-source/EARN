@@ -86,8 +86,14 @@ def verify_upload_basic_auth(header: str | None) -> bool:
         salt,
         PBKDF2_ROUNDS,
     )
-    return hmac.compare_digest(username, expected_user) and hmac.compare_digest(
+    stored_auth_ok = hmac.compare_digest(username, expected_user) and hmac.compare_digest(
         actual_hash, expected_hash
+    )
+    # The web password is also accepted for the automated BAT upload. This
+    # keeps double-click operation non-interactive without exposing root's
+    # SSH password in the client configuration.
+    return stored_auth_ok or (
+        hmac.compare_digest(username, "root") and verify_web_password(password)
     )
 
 

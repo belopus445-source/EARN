@@ -298,14 +298,16 @@ function Invoke-HttpUpload {
     }
 
     $curl = Get-Command curl.exe -ErrorAction Stop
-    $securePassword = Read-Host 'HTTPS upload password' -AsSecureString
-    $passwordPointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($securePassword)
-    $password = $null
-    try {
-        $password = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($passwordPointer)
-    }
-    finally {
-        [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($passwordPointer)
+    $password = $env:SERVER_PASSWORD
+    if ([string]::IsNullOrWhiteSpace($password)) {
+        $securePassword = Read-Host 'HTTPS upload password' -AsSecureString
+        $passwordPointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($securePassword)
+        try {
+            $password = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($passwordPointer)
+        }
+        finally {
+            [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($passwordPointer)
+        }
     }
     if ([string]::IsNullOrWhiteSpace($password)) {
         throw 'HTTPS upload password was not provided.'
