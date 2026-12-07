@@ -6,10 +6,7 @@ set -Eeuo pipefail
 
 PORT="${1:-2222}"
 UPLOAD_USER="${2:-filedrop}"
-<<<<<<< HEAD
 PASSWORD_MODE="${3:-interactive}"
-=======
->>>>>>> origin/arena/49ab1276-earn
 CHROOT_DIR="/srv/${UPLOAD_USER}"
 UPLOAD_DIR="${CHROOT_DIR}/upload"
 SSHD_CONFIG="/etc/ssh/sshd_config"
