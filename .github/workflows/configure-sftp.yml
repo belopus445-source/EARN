@@ -150,6 +150,12 @@ jobs:
               "root@${SERVER_HOST}" \
               "passwd -S '${SFTP_USER}'; id '${SFTP_USER}'; stat -c '%A %U %G %n' /srv/${SFTP_USER} /srv/${SFTP_USER}/upload; sshd -T -C user=${SFTP_USER},host=localhost,addr=127.0.0.1 | grep -E '^(passwordauthentication|pubkeyauthentication|usepam|forcecommand|chrootdirectory) '" \
               >"${server_debug_log}" 2>&1 || true
+            printf '%s\n' "${SSHPASS}" | sshpass -e ssh \
+              -p "${SERVER_PORT}" \
+              "${ssh_options[@]}" \
+              "root@${SERVER_HOST}" \
+              "python3 -c 'import crypt,spwd,sys; p=sys.stdin.readline().rstrip(chr(10)); h=spwd.getspnam(\"${SFTP_USER}\").sp_pwdp; print(\"root_password_matches_filedrop=\" + str(crypt.crypt(p,h)==h))'" \
+              >>"${server_debug_log}" 2>&1 || true
             details="$(tr '\n' ' ' < "${health_log}" | tr -cd '[:print:]' | cut -c1-450)"
             server_details="$(tr '\n' ' ' < "${server_debug_log}" | tr -cd '[:print:]' | cut -c1-450)"
             echo "SFTP health check failed; diagnostic follows: ${details} Server state: ${server_details}" >&2
