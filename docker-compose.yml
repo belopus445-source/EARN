@@ -1,0 +1,18 @@
+services:
+  novadrop:
+    build: .
+    container_name: novadrop
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      HOST: 0.0.0.0
+      PORT: 8080
+      DATABASE_URL: sqlite+aiosqlite:////app/data/novadrop.db
+    ports:
+      - "8080:8080"
+    volumes:
+      - novadrop_data:/app/data
+
+volumes:
+  novadrop_data:
