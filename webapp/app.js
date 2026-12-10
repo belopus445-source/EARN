@@ -14,6 +14,7 @@
     gameTab: "mines",
     minesCount: 3,
     mines: null,
+    minesSeen: { id: null, safe: [], popIdx: null, popAt: 0 },
     diceDir: "under",
     diceChance: 50,
     diceRolls: [],
@@ -293,8 +294,8 @@
       try {
         S.tg.ready();
         S.tg.expand();
-        if (typeof S.tg.setHeaderColor === "function") S.tg.setHeaderColor("#070b14");
-        if (typeof S.tg.setBackgroundColor === "function") S.tg.setBackgroundColor("#070b14");
+        if (typeof S.tg.setHeaderColor === "function") S.tg.setHeaderColor("#0b0d12");
+        if (typeof S.tg.setBackgroundColor === "function") S.tg.setBackgroundColor("#0b0d12");
         if (S.tg.BackButton) S.tg.BackButton.onClick(closeModal);
         if (typeof S.tg.disableVerticalSwipes === "function") S.tg.disableVerticalSwipes();
       } catch (_err) {
@@ -524,53 +525,101 @@
   }
 
   // --- Paid cases & inventory ---
-  function caseArt(accent, variant) {
-    const svg = document.createElementNS(SVG_NS, "svg");
-    svg.setAttribute("viewBox", "0 0 80 80");
-    const defs = document.createElementNS(SVG_NS, "defs");
-    const grad = document.createElementNS(SVG_NS, "linearGradient");
-    const gid = `cg-${variant}`;
-    grad.setAttribute("id", gid);
-    grad.setAttribute("x1", "0");
-    grad.setAttribute("y1", "0");
-    grad.setAttribute("x2", "1");
-    grad.setAttribute("y2", "1");
-    const s1 = document.createElementNS(SVG_NS, "stop");
-    s1.setAttribute("offset", "0%");
-    s1.setAttribute("stop-color", accent);
-    const s2 = document.createElementNS(SVG_NS, "stop");
-    s2.setAttribute("offset", "100%");
-    s2.setAttribute("stop-color", "#1e1b4b");
-    grad.append(s1, s2);
-    defs.append(grad);
-    svg.append(defs);
-
-    const poly = (points, fill, opacity) => {
-      const p = document.createElementNS(SVG_NS, "polygon");
-      p.setAttribute("points", points);
-      p.setAttribute("fill", fill);
-      if (opacity) p.setAttribute("fill-opacity", opacity);
-      p.setAttribute("stroke", accent);
-      p.setAttribute("stroke-opacity", "0.55");
-      p.setAttribute("stroke-width", "1");
-      svg.append(p);
-    };
-    if (variant === "spark") {
-      poly("40,10 56,34 40,70 24,34", `url(#${gid})`);
-      poly("40,10 40,70 24,34", "#ffffff", "0.12");
-    } else if (variant === "pulsar") {
-      poly("18,30 40,16 62,30 62,54 40,68 18,54", `url(#${gid})`);
-      poly("18,30 40,42 62,30 40,16", "#ffffff", "0.16");
-      poly("40,42 40,68 18,54 18,30", "#000000", "0.18");
-    } else {
-      poly("40,6 49,28 72,40 49,51 40,74 31,51 8,40 31,28", `url(#${gid})`);
-      const c = document.createElementNS(SVG_NS, "circle");
-      c.setAttribute("cx", "40");
-      c.setAttribute("cy", "40");
-      c.setAttribute("r", "8");
-      c.setAttribute("fill", "#fff7ed");
-      svg.append(c);
+  function svgEl(tag, attrs = {}, ...children) {
+    const node = document.createElementNS(SVG_NS, tag);
+    for (const [k, v] of Object.entries(attrs)) {
+      if (v !== null && v !== undefined) node.setAttribute(k, String(v));
     }
+    for (const child of children) if (child) node.append(child);
+    return node;
+  }
+
+  function linearGrad(id, stops, vertical = false) {
+    return svgEl(
+      "linearGradient",
+      vertical ? { id, x1: "0", y1: "0", x2: "0", y2: "1" } : { id, x1: "0", y1: "0", x2: "1", y2: "1" },
+      ...stops.map(([offset, color, opacity]) =>
+        svgEl("stop", { offset, "stop-color": color, "stop-opacity": opacity ?? null }),
+      ),
+    );
+  }
+
+  // Original NOVADROP capsule art (pure SVG DOM, no external assets).
+  function caseArt(accent, variant) {
+    const p = `ca-${variant}`;
+    const svg = svgEl("svg", { viewBox: "0 0 160 132", "aria-hidden": "true" });
+    svg.append(
+      svgEl(
+        "defs",
+        {},
+        linearGrad(`${p}-body`, [
+          ["0%", "#f8fafc", 0.92],
+          ["22%", accent, 1],
+          ["100%", "#120f24", 1],
+        ]),
+        linearGrad(
+          `${p}-lid`,
+          [
+            ["0%", "#ffffff", 0.95],
+            ["45%", accent, 1],
+            ["100%", "#1e1b4b", 1],
+          ],
+          true,
+        ),
+        linearGrad(
+          `${p}-beam`,
+          [
+            ["0%", accent, 0],
+            ["55%", accent, 0.32],
+            ["100%", "#ffffff", 0.05],
+          ],
+          true,
+        ),
+        svgEl(
+          "radialGradient",
+          { id: `${p}-core`, cx: "40%", cy: "35%", r: "65%" },
+          svgEl("stop", { offset: "0%", "stop-color": "#ffffff" }),
+          svgEl("stop", { offset: "45%", "stop-color": accent }),
+          svgEl("stop", { offset: "100%", "stop-color": accent, "stop-opacity": "0.1" }),
+        ),
+      ),
+    );
+    svg.append(
+      svgEl("ellipse", { cx: "80", cy: "117", rx: "42", ry: "8", fill: "#000000", opacity: "0.42" }),
+      svgEl("path", { d: "M80 4 L97 56 L80 114 L63 56 Z", fill: `url(#${p}-beam)` }),
+      svgEl("circle", { cx: "38", cy: "30", r: "2", fill: accent, opacity: "0.8" }),
+      svgEl("circle", { cx: "126", cy: "22", r: "2.4", fill: "#ffffff", opacity: "0.75" }),
+      svgEl("circle", { cx: "132", cy: "78", r: "1.7", fill: accent }),
+    );
+
+    const g = svgEl("g", { class: "case-float" });
+    if (variant === "spark") {
+      g.append(
+        svgEl("polygon", { points: "80,22 112,52 104,102 56,102 48,52", fill: `url(#${p}-body)`, stroke: accent, "stroke-width": "1.4" }),
+        svgEl("polygon", { points: "80,22 112,52 48,52", fill: `url(#${p}-lid)`, stroke: "#e0f2fe", "stroke-opacity": "0.55" }),
+        svgEl("polygon", { points: "48,52 80,62 112,52 104,102 56,102", fill: "#0b1220", opacity: "0.28" }),
+        svgEl("polygon", { points: "80,56 91,74 80,94 69,74", fill: `url(#${p}-core)` }),
+        svgEl("path", { d: "M58 55 L62 96", stroke: "#ffffff", "stroke-opacity": "0.35", "stroke-width": "2", "stroke-linecap": "round" }),
+      );
+    } else if (variant === "pulsar") {
+      g.append(
+        svgEl("ellipse", { cx: "80", cy: "70", rx: "44", ry: "15", fill: "none", stroke: accent, "stroke-opacity": "0.55", "stroke-width": "2", transform: "rotate(-18 80 70)" }),
+        svgEl("polygon", { points: "52,42 80,28 108,42 108,92 80,108 52,92", fill: `url(#${p}-body)`, stroke: accent, "stroke-width": "1.5" }),
+        svgEl("polygon", { points: "52,42 80,56 108,42 80,28", fill: `url(#${p}-lid)`, stroke: "#ede9fe", "stroke-opacity": "0.5" }),
+        svgEl("polygon", { points: "52,42 80,56 80,108 52,92", fill: "#090d1a", opacity: "0.32" }),
+        svgEl("rect", { x: "73", y: "52", width: "14", height: "50", rx: "3", fill: accent, opacity: "0.85" }),
+        svgEl("circle", { cx: "80", cy: "74", r: "11", fill: `url(#${p}-core)`, stroke: "#ffffff", "stroke-opacity": "0.7" }),
+      );
+    } else {
+      g.append(
+        svgEl("path", { d: "M46 54 Q80 22 114 54 L110 64 L50 64 Z", fill: `url(#${p}-lid)`, stroke: "#fde68a", "stroke-opacity": "0.7", "stroke-width": "1.4" }),
+        svgEl("rect", { x: "48", y: "62", width: "64", height: "44", rx: "10", fill: `url(#${p}-body)`, stroke: accent, "stroke-width": "1.5" }),
+        svgEl("rect", { x: "72", y: "56", width: "16", height: "50", rx: "4", fill: "#facc15", opacity: "0.9" }),
+        svgEl("path", { d: "M80 58 L84.5 72 L99 72 L87 81 L91 95 L80 86.5 L69 95 L73 81 L61 72 L75.5 72 Z", fill: `url(#${p}-core)`, stroke: "#fff7ed", "stroke-width": "1" }),
+        svgEl("path", { d: "M55 68 H68 M92 68 H105", stroke: "#ffffff", "stroke-opacity": "0.4", "stroke-width": "2", "stroke-linecap": "round" }),
+      );
+    }
+    svg.append(g);
     return svg;
   }
 
@@ -579,34 +628,47 @@
     for (const c of S.boot.cases) {
       const hasToken = c.tokens_available > 0;
       const affordable = hasToken || S.boot.wallet.balance_sparks >= c.price_sparks;
+      const parts = String(c.subtitle || "").split("·").map((s) => s.trim()).filter(Boolean);
+      const cap = parts.length > 1 ? parts[parts.length - 1] : "";
+      const lead = parts.length > 1 ? parts.slice(0, -1).join(" · ") : c.subtitle;
       const card = h(
         "article",
-        { class: "case-card" },
+        { class: `case-card case-${c.id}` },
+        h(
+          "div",
+          { class: "case-top" },
+          cap ? h("span", { class: "case-cap", text: cap }) : h("span"),
+          hasToken ? h("span", { class: "case-key", text: `⚿ ${c.tokens_available}` }) : null,
+        ),
         h("div", { class: "case-art" }, caseArt(c.accent, c.id)),
         h("div", { class: "case-title", text: c.title }),
-        h("div", { class: "case-sub", text: c.subtitle }),
-        hasToken ? h("span", { class: "tag ok", text: `Ключ: ${c.tokens_available}` }) : null,
+        h("div", { class: "case-sub", text: lead }),
         h(
           "div",
           { class: "case-actions" },
+          h(
+            "button",
+            {
+              class: `btn case-open ${hasToken ? "btn-gold" : "btn-primary"}`,
+              type: "button",
+              disabled: S.busy.has(`case:${c.id}`) || S.boot.user.is_blocked || !affordable,
+              title: !affordable ? "Недостаточно искр — пополни баланс в Профиле" : "",
+              onclick: () => openCase(c),
+            },
+            hasToken ? "За ключ" : fmtSparks(c.price_sparks),
+          ),
           h("button", {
-            class: `btn ${hasToken ? "btn-gold" : "btn-primary"}`,
+            class: "btn btn-ghost case-odds",
             type: "button",
-            text: hasToken ? "Открыть за ключ" : `Открыть · ${fmtSparks(c.price_sparks)}`,
-            disabled: S.busy.has(`case:${c.id}`) || S.boot.user.is_blocked || !affordable,
-            title: !affordable ? "Недостаточно искр — пополни баланс в Профиле" : "",
-            onclick: () => openCase(c),
-          }),
-          h("button", {
-            class: "btn btn-ghost btn-sm",
-            type: "button",
-            text: "Шансы",
+            text: "%",
+            title: `Шансы дропа «${c.title}»`,
+            "aria-label": `Шансы дропа ${c.title}`,
             onclick: () => showCaseOdds(c),
           }),
         ),
       );
       card.style.setProperty("--case-accent", c.accent);
-      card.style.setProperty("--case-glow", `${c.accent}44`);
+      card.style.setProperty("--case-glow", `${c.accent}40`);
       grid.append(card);
     }
   }
@@ -616,7 +678,7 @@
       h("p", { class: "muted small", text: `${c.subtitle}. Цена: ${fmtSparks(c.price_sparks)}. Сумма весов — ровно 10 000.` }),
     ];
     for (const d of [...c.drops].sort((a, b) => b.sparks - a.sparks || b.weight - a.weight)) {
-      nodes.append(
+      nodes.push(
         h(
           "div",
           { class: "odds-row" },
@@ -652,10 +714,17 @@
       h(
         "div",
         { class: `reveal-box ${drop.rarity || "common"}` },
+        dropOrb(drop.rarity),
         h("div", { class: "eyebrow", text: (drop.rarity || "drop").toUpperCase() }),
         h("div", { class: "reveal-amount", text: amount }),
-        drop.sparks > 0 && drop.title !== amount ? h("div", { class: "muted small", text: drop.title }) : null,
-        drop.item_id ? h("div", { class: "small", text: `Предмет: ${drop.title} ×${drop.item_qty} — в инвентаре` }) : null,
+        drop.sparks > 0 && drop.title !== amount ? h("div", { class: "reveal-title", text: drop.title }) : null,
+        drop.item_id ? h("div", { class: "small", text: `В инвентарь: ${drop.title} ×${drop.item_qty}` }) : null,
+        opening.price_sparks > 0 && drop.sparks > 0
+          ? h("div", {
+              class: `reveal-net ${drop.sparks >= opening.price_sparks ? "pos" : "neg"}`,
+              text: `${fmtSparks(drop.sparks - opening.price_sparks, { sign: true })} к цене открытия`,
+            })
+          : null,
       ),
       ...extra,
       h("div", { class: "list-sub", text: `ID: ${opening.id}` }),
@@ -737,7 +806,82 @@
     }
   }
 
+  function dropOrb(rarity) {
+    const palette = {
+      common: ["#e2e8f0", "#64748b"],
+      rare: ["#bae6fd", "#0284c7"],
+      epic: ["#e9d5ff", "#7c3aed"],
+      legendary: ["#fef08a", "#f59e0b"],
+      item: ["#a7f3d0", "#10b981"],
+    };
+    const [light, deep] = palette[rarity] || palette.common;
+    const id = `orb-${rarity || "common"}`;
+    return svgEl(
+      "svg",
+      { class: "drop-orb", viewBox: "0 0 120 96", "aria-hidden": "true" },
+      svgEl(
+        "defs",
+        {},
+        svgEl(
+          "radialGradient",
+          { id, cx: "38%", cy: "32%", r: "68%" },
+          svgEl("stop", { offset: "0%", "stop-color": "#ffffff" }),
+          svgEl("stop", { offset: "38%", "stop-color": light }),
+          svgEl("stop", { offset: "100%", "stop-color": deep }),
+        ),
+      ),
+      svgEl("ellipse", { cx: "60", cy: "86", rx: "26", ry: "5", fill: deep, opacity: "0.35" }),
+      svgEl("path", { d: "M60 4 L66 30 L60 76 L54 30 Z", fill: light, opacity: "0.35" }),
+      svgEl("path", { d: "M18 48 L44 43 L102 53 L76 53 Z", fill: light, opacity: "0.3" }),
+      svgEl("polygon", { points: "60,18 84,46 60,78 36,46", fill: `url(#${id})`, stroke: light, "stroke-width": "1.5" }),
+      svgEl("polyline", { points: "36,46 84,46 60,78 60,18", fill: "none", stroke: "#ffffff", "stroke-opacity": "0.5" }),
+    );
+  }
+
   // --- Mines ---
+  function mineIcon(kind) {
+    if (kind === "gem") {
+      return svgEl(
+        "svg",
+        { class: "tile-ico", viewBox: "0 0 40 40", "aria-hidden": "true" },
+        svgEl(
+          "defs",
+          {},
+          linearGrad("mine-gem-g", [
+            ["0%", "#d1fae5"],
+            ["45%", "#34d399"],
+            ["100%", "#059669"],
+          ]),
+        ),
+        svgEl("polygon", { points: "20,4 34,17 20,36 6,17", fill: "url(#mine-gem-g)", stroke: "#ecfdf5", "stroke-width": "1.2" }),
+        svgEl("polyline", { points: "6,17 34,17 20,36 20,4", fill: "none", stroke: "#ffffff", "stroke-opacity": "0.55", "stroke-width": "1" }),
+        svgEl("polygon", { points: "20,4 27,17 13,17", fill: "#ffffff", opacity: "0.35" }),
+      );
+    }
+    return svgEl(
+      "svg",
+      { class: "tile-ico", viewBox: "0 0 40 40", "aria-hidden": "true" },
+      svgEl(
+        "defs",
+        {},
+        svgEl(
+          "radialGradient",
+          { id: "mine-bomb-g", cx: "36%", cy: "32%", r: "68%" },
+          svgEl("stop", { offset: "0%", "stop-color": "#fecdd3" }),
+          svgEl("stop", { offset: "42%", "stop-color": "#f43f5e" }),
+          svgEl("stop", { offset: "100%", "stop-color": "#881337" }),
+        ),
+      ),
+      svgEl("path", {
+        d: "M20 2 L23 11 L31 6 L29 15 L38 18 L30 22 L35 31 L25 29 L20 38 L15 29 L5 31 L10 22 L2 18 L11 15 L9 6 L17 11 Z",
+        fill: "#fb7185",
+        opacity: "0.85",
+      }),
+      svgEl("circle", { cx: "20", cy: "20", r: "9.5", fill: "url(#mine-bomb-g)", stroke: "#ffe4e6", "stroke-width": "1" }),
+      svgEl("circle", { cx: "17", cy: "17", r: "2.4", fill: "#ffffff", opacity: "0.7" }),
+    );
+  }
+
   function initMinesGrid() {
     const grid = clear($("#mines-grid"));
     for (let i = 0; i < 25; i += 1) {
@@ -780,22 +924,40 @@
       cashBtn.disabled = !m.can_cashout || S.busy.has("mines");
     }
 
-    const safeSet = new Set(m ? m.revealed_safe : []);
+    const safeList = m ? m.revealed_safe || [] : [];
+    const safeSet = new Set(safeList);
+    const seen = S.minesSeen;
+    const sameRound = Boolean(rnd && seen.id === rnd.id);
+    const prevSafe = new Set(sameRound ? seen.safe : safeList);
+    const freshPick = sameRound ? safeList.find((idx) => !prevSafe.has(idx)) : null;
+    const keepPop = sameRound && Date.now() - (seen.popAt || 0) < 520 ? seen.popIdx : null;
+    const popIdx = freshPick !== null && freshPick !== undefined ? freshPick : keepPop;
+    S.minesSeen = {
+      id: rnd ? rnd.id : null,
+      safe: [...safeList],
+      popIdx,
+      popAt: freshPick !== null && freshPick !== undefined ? Date.now() : seen.popAt || 0,
+    };
+
     const minesSet = new Set(m && Array.isArray(m.mines) ? m.mines : []);
     const finished = Boolean(rnd && !active);
+    const boardEl = $("#mines-grid");
+    boardEl.classList.toggle("is-active", active);
+    boardEl.classList.toggle("is-busted", Boolean(finished && rnd.status === "busted"));
     $$("#mines-grid .tile").forEach((tile) => {
       const idx = Number(tile.dataset.tile);
       const isSafe = safeSet.has(idx);
       const isMine = finished && minesSet.has(idx);
       const isBusted = Boolean(finished && m && m.busted_tile === idx);
       tile.className = "tile";
-      tile.textContent = "";
+      clear(tile);
       if (isSafe) {
         tile.classList.add("safe");
-        tile.textContent = "✦";
+        if (popIdx === idx) tile.classList.add("pop");
+        tile.append(mineIcon("gem"));
       } else if (isMine) {
         tile.classList.add(isBusted ? "bomb" : "mine-shown");
-        tile.textContent = "✸";
+        tile.append(mineIcon("mine"));
       } else if (finished) {
         tile.classList.add("dim");
       }
@@ -1014,14 +1176,14 @@
     ].join(" ");
   }
 
-  const WHEEL_COLORS = ["#263248", "#0284c7", "#7c3aed", "#d97706"];
+  const WHEEL_COLORS = ["#232b3d", "#0ea5e9", "#8b5cf6", "#f59e0b"];
 
   function renderWheel() {
     if (!S.boot) return;
     const modes = S.boot.limits.wheel;
     const mode = modes[S.wheelMode];
     $$("#wheel-mode-seg .seg-btn").forEach((b) => b.classList.toggle("active", b.dataset.wheelMode === S.wheelMode));
-    $("#wheel-rtp").textContent = `RTP ${(mode.rtp_bps / 100).toFixed(2)}% · сектора пропорциональны весам`;
+    $("#wheel-rtp").textContent = `RTP ${(mode.rtp_bps / 100).toFixed(2)}%`;
 
     const svg = clear($("#wheel-svg"));
     let acc = 0;
