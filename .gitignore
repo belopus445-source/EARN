@@ -11,3 +11,6 @@ android/app/src/main/assets/capacitor.config.json
 android/app/src/main/assets/capacitor.plugins.json
 android/.gradle/
 android/local.properties
+
+# electron-builder: вывод сборки Windows
+release-win/

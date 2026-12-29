@@ -1,0 +1,64 @@
+name: Windows EXE
+
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: win-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-exe:
+    name: Сборка Windows EXE
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Установка зависимостей
+        # ignore-scripts как в APK-сборке (onnxruntime-node не нужен в рендерере);
+        # electron-builder сам скачивает нужный дистрибутив Electron при упаковке.
+        run: npm ci --ignore-scripts
+
+      - name: Сборка веб-приложения (PWA)
+        run: npm run build
+
+      - name: Сборка NSIS-установщика и portable .exe
+        run: npx electron-builder --win --x64 --publish never
+
+      - name: Загрузка EXE как артефакт
+        uses: actions/upload-artifact@v4
+        with:
+          name: neuroartist-windows
+          path: release-win/*.exe
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Прикрепить EXE к GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          SETUP="NeuroArtist-${GITHUB_REF_NAME}-Setup.exe"
+          PORTABLE="NeuroArtist-${GITHUB_REF_NAME}-Portable.exe"
+          VERSION="${GITHUB_REF_NAME#v}"
+          cp "release-win/NeuroArtist-${VERSION}-Setup.exe" "$SETUP"
+          cp "release-win/NeuroArtist-${VERSION}-Portable.exe" "$PORTABLE"
+          gh release create "$GITHUB_REF_NAME" "$SETUP" "$PORTABLE" \
+            --title "НейроХудожник ${GITHUB_REF_NAME}" \
+            --notes "Windows: скачайте установщик (${SETUP}) или portable-версию (${PORTABLE}). При установке Windows SmartScreen может предупредить о неизвестном издателе — сборка не подписана сертификатом; «Подробнее → Выполнить в любом случае». Также доступен Android APK в том же релизе." \
+            --verify-tag \
+          || gh release upload "$GITHUB_REF_NAME" "$SETUP" "$PORTABLE" --clobber

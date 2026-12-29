@@ -23,7 +23,7 @@
 - Скачивание результата в PNG, галерея работ на устройстве
 - **Болтунишка**: символьная GRU (embedding → GRU → softmax) обучается с нуля прямо на телефоне на датасете русской классики (скачивается автоматически вместе с приложением); потом с ней можно переписываться
 - PWA: устанавливается на телефон и ПК (иконка, офлайн-режим, Service Worker)
-- Android APK собирается в GitHub Actions
+- Android APK и Windows-сборка (.exe) собираются в GitHub Actions
 - Зеркало Hugging Face Hub в настройках (например `https://hf-mirror.com`) на случай проблем с доступом к Hub
 
 ## Как это устроено
@@ -56,6 +56,17 @@ npm run check             # строгая проверка типов
 
 Установка: скачайте APK, разрешите установку из неизвестных источников, откройте. debug-подпись — это нормально для получения APK без своего keystore; приложение работает офлайн (модель «глаза» скачивается один раз при первом включении тумблера).
 
+## Windows .exe через GitHub Actions
+
+Тот же workflow-подход: любая логика собирается в `.github/workflows/windows-exe.yml` (windows-latest + Electron + electron-builder).
+
+1. Пуш в любую ветку или ручной запуск → веб-сборка → упаковка двух целей: **NSIS-установщик** `NeuroArtist-<версия>-Setup.exe` (обычный «мастера установки», можно выбрать папку) и **portable** `NeuroArtist-<версия>-Portable.exe` (без установки — просто запустить). Оба файла — артефакт `neuroartist-windows` в разделе Actions.
+2. Пуш тега `v*` → то же самое + оба .exe прикрепляются к **GitHub Release** (например `v1.3.0`).
+
+Приложение — тот же PWA внутри Electron (Chromium): «Художник» в Web Worker'е, «Болтунишка», авто-загрузка датасета, офлайн-режим — всё работает так же, как в браузере и на Android. Данные хранятся в профиле Electron (`%APPDATA%/NeuroArtist`). Сборка не подписана сертификатом, поэтому Windows SmartScreen при первом запуске предупредит «неизвестный издатель»: «Подробнее → Выполнить в любом случае».
+
+Локальная сборка (Windows): `npm ci --ignore-scripts && npm run dist:win` → готовые .exe в `release-win/`.
+
 ## Структура
 
 ```
@@ -68,8 +79,11 @@ src/
 public/ort/           — ONNX Runtime Web (wasm) из самой сборки, без CDN
 public/datasets/      — корпус русской классики для Болтунишки (classics.txt + manifest.json)
 src/lib/chatter.ts    — новорождённая GRU «Болтунишка»: корпус, обучение, сэмплирование
+src/lib/artistWorker.ts — художник в Web Worker'е (OffscreenCanvas, картинка без лагов, LIVE-превью)
 public/samples/       — примеры изображений
 android/              — нативный проект Capacitor (собирается в Actions)
+electron/main.cjs     — Electron-оболочка для Windows .exe (своя схема app:// вместо file://)
+.github/workflows/    — CI: сборка Android APK и Windows EXE
 ```
 
 ### Датасет Болтунишки и лицензии на тексты
@@ -82,7 +96,7 @@ android/              — нативный проект Capacitor (собира�
 
 - Изображения никуда не отправляются; сети обучаются на устройстве. Единственный внешний трафик — скачивание весов модели-«глаза» с Hugging Face Hub при первом включении режима «Глаз + Художник» (или вашего зеркала). Датасет Болтунишки поставляется вместе с приложением и кэшируется локально.
 - Модель глаза: `Xenova/vit-gpt2-image-captioning` (ONNX-конверсия `nlpconnect/vit-gpt2-image-captioning`), распространяется по условиям своей лицензии на Hugging Face Hub.
-- TensorFlow.js — Apache-2.0; transformers.js — Apache-2.0; Capacitor — MIT.
+- TensorFlow.js — Apache-2.0; transformers.js — Apache-2.0; Capacitor — MIT; Electron — MIT.
 
 ## Дорожная карта
 
