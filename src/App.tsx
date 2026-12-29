@@ -25,6 +25,12 @@ import {
 import CompareSlider from './components/CompareSlider';
 import LossChart from './components/LossChart';
 import { SliderRow, Segmented, SectionTitle } from './components/controls';
+import {
+  NewbornChatter,
+  DEFAULT_CHATTER_SETTINGS,
+  type ChatterSettings,
+  type CorpusInfo,
+} from './lib/chatter';
 
 type Mode = 'solo' | 'vision';
 type Status = 'idle' | 'training' | 'done' | 'error';
@@ -47,6 +53,21 @@ const SAMPLES = [
 const REPO_URL = 'https://github.com/belopus445-source/EARN';
 const RELEASES_URL = 'https://github.com/belopus445-source/EARN/releases';
 const ACTIONS_URL = 'https://github.com/belopus445-source/EARN/actions';
+
+interface ChatMessage {
+  id: string;
+  role: 'user' | 'bot';
+  text: string;
+  t: number;
+}
+
+type DatasetStatus = 'idle' | 'loading' | 'ready' | 'error';
+interface DatasetState {
+  status: DatasetStatus;
+  progress: number;
+  info?: CorpusInfo;
+  error?: string;
+}
 
 function imageToCanvas(img: HTMLImageElement): HTMLCanvasElement {
   const scale = Math.min(1, 1024 / Math.max(img.naturalWidth, img.naturalHeight, 1));
@@ -93,7 +114,37 @@ export default function App() {
   const [showSettings, setShowSettings] = useState(false);
   const [mirror, setMirror] = useState(() => localStorage.getItem('neuroartist.mirror') || 'https://huggingface.co');
 
+  // ===== Болтунишка =====
+  const [datasetState, setDatasetState] = useState<DatasetState>({ status: 'idle', progress: 0 });
+  const [chatterSettings, setChatterSettings] = useState<ChatterSettings>(() => {
+    try {
+      const raw = localStorage.getItem('neuroartist.chatter');
+      return raw ? { ...DEFAULT_CHATTER_SETTINGS, ...JSON.parse(raw) } : DEFAULT_CHATTER_SETTINGS;
+    } catch {
+      return DEFAULT_CHATTER_SETTINGS;
+    }
+  });
+  const [chatterTraining, setChatterTraining] = useState(false);
+  const [chatterProgress, setChatterProgress] = useState<{ step: number; steps: number; loss: number } | null>(null);
+  const [chatterChartReset, setChatterChartReset] = useState(0);
+  const [chatterTrained, setChatterTrained] = useState(false);
+  const [chatterParams, setChatterParams] = useState<number>(0);
+  const [messages, setMessages] = useState<ChatMessage[]>(() => {
+    try {
+      const raw = localStorage.getItem('neuroartist.chat');
+      return raw ? (JSON.parse(raw) as ChatMessage[]) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [chatInput, setChatInput] = useState('');
+  const [replyBusy, setReplyBusy] = useState(false);
+
   const artistRef = useRef<NewbornArtist | null>(null);
+  const chatterRef = useRef<NewbornChatter | null>(null);
+  const chatterStopRef = useRef(false);
+  const datasetLoadedRef = useRef(false);
+  const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const resultCanvasRef = useRef<HTMLCanvasElement>(null);
   const finalCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const stopRef = useRef(false);
@@ -139,6 +190,21 @@ export default function App() {
       /* private mode */
     }
   }, [settings]);
+  useEffect(() => {
+    try {
+      localStorage.setItem('neuroartist.chatter', JSON.stringify(chatterSettings));
+    } catch {
+      /* private mode */
+    }
+  }, [chatterSettings]);
+  useEffect(() => {
+    try {
+      localStorage.setItem('neuroartist.chat', JSON.stringify(messages.slice(-50)));
+    } catch {
+      /* private mode */
+    }
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+  }, [messages]);
 
   const getVisionEye = useCallback((): VisionEye => {
     if (!visionEyeRef.current) {
@@ -151,6 +217,124 @@ export default function App() {
     });
     return visionEyeRef.current;
   }, []);
+
+  const getChatter = useCallback((): NewbornChatter => {
+    if (!chatterRef.current) chatterRef.current = new NewbornChatter();
+    return chatterRef.current;
+  }, []);
+
+  // ===== Автоматическое скачивание датасета =====
+  const loadDataset = useCallback(async () => {
+    if (datasetLoadedRef.current) return;
+    datasetLoadedRef.current = true;
+    setDatasetState({ status: 'loading', progress: 0 });
+    try {
+      const response = await fetch('./datasets/classics.txt');
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const total = Number(response.headers.get('content-length') ?? 0);
+      const reader = response.body?.getReader();
+      const parts: Uint8Array[] = [];
+      let received = 0;
+      if (reader) {
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          parts.push(value);
+          received += value.length;
+          setDatasetState((s) =>
+            s.status === 'loading' ? { ...s, progress: total > 0 ? received / total : 0 } : s,
+          );
+        }
+      } else {
+        parts.push(new Uint8Array(await response.arrayBuffer()));
+      }
+      const bytes = new Uint8Array(received);
+      let offset = 0;
+      for (const part of parts) {
+        bytes.set(part, offset);
+        offset += part.length;
+      }
+      const text = new TextDecoder('utf-8').decode(bytes);
+      const info = getChatter().loadCorpus(text);
+      setChatterParams(getChatter().paramsCount());
+      setDatasetState({ status: 'ready', progress: 1, info });
+    } catch (err) {
+      datasetLoadedRef.current = false; // разрешаем повтор
+      setDatasetState({ status: 'error', progress: 0, error: String((err as Error)?.message ?? err) });
+    }
+  }, [getChatter]);
+
+  useEffect(() => {
+    loadDataset();
+  }, [loadDataset]);
+
+  // ===== Обучение Болтунишки =====
+  const startChatterTraining = useCallback(async () => {
+    const chatter = getChatter();
+    if (!chatter.isReady() && datasetState.status !== 'ready') {
+      setToast('Датасет ещё скачивается…');
+      return;
+    }
+    chatterStopRef.current = false;
+    setChatterTraining(true);
+    setChatterTrained(chatter.isReady());
+    setChatterProgress({ step: 0, steps: chatterSettings.steps, loss: NaN });
+    setChatterChartReset((c) => c + 1);
+    try {
+      const result = await chatter.train(chatterSettings, {
+        shouldStop: () => chatterStopRef.current,
+        onProgress: (p) => setChatterProgress(p),
+      });
+      setChatterTrained(true);
+      setChatterTraining(false);
+      setToast(
+        result.stoppedEarly
+          ? 'Болтунишка остановилась, но уже кое-чему научилась — попробуйте поболтать.'
+          : 'Болтунишка обучена! Она говорит характером русской классики.',
+      );
+    } catch (err) {
+      console.error(err);
+      setChatterTraining(false);
+      setToast(`Болтунишка споткнулась: ${(err as Error)?.message ?? err}`);
+    }
+  }, [chatterSettings, datasetState.status, getChatter]);
+
+  const stopChatterTraining = useCallback(() => {
+    chatterStopRef.current = true;
+  }, []);
+
+  // ===== Переписка =====
+  const pushMessage = useCallback((role: ChatMessage['role'], text: string) => {
+    setMessages((prev) => [
+      ...prev,
+      { id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`, role, text, t: Date.now() },
+    ]);
+  }, []);
+
+  const sendMessage = useCallback(async () => {
+    const text = chatInput.trim();
+    if (!text || replyBusy) return;
+    setChatInput('');
+    pushMessage('user', text);
+    if (!chatterTrained) {
+      pushMessage('bot', 'Я ещё совсем новорождённая… Нажмите «Обучить Болтунишку» ниже — и я научусь отвечать.');
+      return;
+    }
+    setReplyBusy(true);
+    try {
+      await new Promise((r) => setTimeout(r, 250)); // лёгкая «пауза на вдох»
+      const reply = getChatter().generate(`— ${text.toLowerCase()}\n`, {
+        temperature: chatterSettings.temperature,
+        maxReply: chatterSettings.maxReply,
+        seqLen: chatterSettings.seqLen,
+      });
+      pushMessage('bot', reply);
+    } catch (err) {
+      pushMessage('bot', `Ой, у меня занемело: ${(err as Error)?.message ?? err}`);
+    } finally {
+      setReplyBusy(false);
+    }
+  }, [chatInput, replyBusy, chatterTrained, chatterSettings, getChatter, pushMessage]);
 
   // ---------- запуск обучения ----------
   const disposeArtist = useCallback(() => {
@@ -457,6 +641,7 @@ export default function App() {
             </span>
           </a>
           <nav className="topbar__actions" aria-label="Действия">
+            <a className="btn btn--ghost btn--sm topbar__link" href="#chat">Болтунишка</a>
             <a className="btn btn--ghost btn--sm topbar__link" href="#how">Как это работает</a>
             {installPrompt && (
               <button className="btn btn--primary btn--sm" onClick={handleInstall}>
@@ -781,6 +966,186 @@ export default function App() {
           </aside>
         </section>
 
+        {/* ===== Болтунишка ===== */}
+        <section className="chat" id="chat" aria-label="Болтунишка — новорождённая болтливая сеть">
+          <div className="gallery__head chat__head">
+            <h2>Болтунишка</h2>
+            <span className="chat__badge">новорождённая GRU · обучается у вас в браузере</span>
+          </div>
+          <div className="chat__grid">
+            {/* Переписка */}
+            <div className="card chat-card">
+              <div className="chat__messages" aria-live="polite">
+                {messages.length === 0 ? (
+                  <div className="chat__empty">
+                    <span className="chat__empty-glyph" aria-hidden="true">Б</span>
+                    <p className="chat__empty-title">Привет. Я — Болтунишка.</p>
+                    <p>Меня с нуля обучают прямо на вашем телефоне на русской классике. Сначала нажмите «Обучить Болтунишку», потом спрашивайте о чём угодно — отвечу характером классики (с ошибками: я ведь новорождённая).</p>
+                  </div>
+                ) : (
+                  messages.map((m) => (
+                    <div key={m.id} className={`msg msg--${m.role}`}>
+                      {m.role === 'bot' && <span className="msg__avatar" aria-hidden="true">Б</span>}
+                      <div className="msg__bubble">{m.text}</div>
+                    </div>
+                  ))
+                )}
+                {replyBusy && (
+                  <div className="msg msg--bot">
+                    <span className="msg__avatar" aria-hidden="true">Б</span>
+                    <div className="msg__bubble msg__bubble--busy">
+                      <span className="typing-dots"><i /><i /><i /></span>
+                    </div>
+                  </div>
+                )}
+                <div ref={messagesEndRef} />
+              </div>
+              <form
+                className="chat__composer"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void sendMessage();
+                }}
+              >
+                <input
+                  className="chat__input"
+                  type="text"
+                  value={chatInput}
+                  onChange={(e) => setChatInput(e.target.value)}
+                  placeholder={chatterTrained ? 'Спросите Болтунишку…' : 'Сначала обучите сеть →'}
+                  disabled={!chatterTrained || chatterTraining || replyBusy}
+                  maxLength={300}
+                  aria-label="Сообщение Болтунишке"
+                />
+                <button
+                  className="btn btn--primary"
+                  type="submit"
+                  disabled={!chatterTrained || chatterTraining || replyBusy || chatInput.trim().length === 0}
+                >
+                  <SendIcon /> Отправить
+                </button>
+                {messages.length > 0 && (
+                  <button type="button" className="icon-btn" onClick={() => setMessages([])} aria-label="Очистить переписку" title="Очистить переписку">
+                    <TrashIcon />
+                  </button>
+                )}
+              </form>
+            </div>
+
+            {/* Пульт обучения */}
+            <div className="card teach-card">
+              <SectionTitle
+                right={
+                  <span className={`status-pill status-pill--${chatterTraining ? 'training' : chatterTrained ? 'done' : 'idle'}`}>
+                    {chatterTraining ? 'обучается…' : chatterTrained ? 'готова отвечать' : 'не обучена'}
+                  </span>
+                }
+              >
+                Пульт Болтунишки
+              </SectionTitle>
+
+              {/* Датасет — скачивается автоматически */}
+              <div className="dataset">
+                <div className="dataset__head">
+                  <span className="dataset__title"><DatasetIcon /> Датасет: русская классика</span>
+                  {datasetState.status === 'ready' && <span className="ready-dot" title="Датасет скачан" />}
+                </div>
+                {datasetState.status === 'loading' && (
+                  <div className="progress" role="progressbar" aria-valuenow={Math.round(datasetState.progress * 100)} aria-valuemin={0} aria-valuemax={100}>
+                    <div className="progress__track">
+                      <div className="progress__bar" style={{ width: `${datasetState.progress * 100}%` }} />
+                    </div>
+                    <div className="progress__bytes">Скачиваю датасет… {Math.round(datasetState.progress * 100)}%</div>
+                  </div>
+                )}
+                {datasetState.status === 'error' && (
+                  <div className="vision-error">
+                    Датасет не скачался: {datasetState.error}
+                    <button className="btn btn--ghost btn--sm" onClick={() => { datasetLoadedRef.current = false; void loadDataset(); }}>
+                      Повторить
+                    </button>
+                  </div>
+                )}
+                {datasetState.status === 'ready' && datasetState.info && (
+                  <div className="dataset__stats">
+                    <span>{datasetState.info.chars.toLocaleString('ru-RU')} символов</span>
+                    <span>{datasetState.info.lines.toLocaleString('ru-RU')} строк</span>
+                    <span>{datasetState.info.vocab} уникальных символов</span>
+                    <span>~{(datasetState.info.bytes / 1024 / 1024).toFixed(1)} МБ</span>
+                  </div>
+                )}
+                <p className="dataset__source">
+                  «Двенадцать стульев» (Ильф и Петров, 1928) и «Война и мир» (Толстой, 1865–1869) · общественное
+                  достояние · скачивается автоматически и остаётся в приложении офлайн
+                </p>
+              </div>
+
+              <SliderRow
+                label="Температура ответов"
+                hint="0.2 — как в книге · 0.9 — живо · 1.4 — хаос"
+                value={chatterSettings.temperature}
+                min={0.2}
+                max={1.4}
+                step={0.05}
+                format={(v) => v.toFixed(2)}
+                onChange={(v) => setChatterSettings((s) => ({ ...s, temperature: v }))}
+              />
+              <SliderRow
+                label="Максимальная длина ответа"
+                value={chatterSettings.maxReply}
+                min={40}
+                max={400}
+                step={20}
+                format={(v) => `${v} символов`}
+                onChange={(v) => setChatterSettings((s) => ({ ...s, maxReply: v }))}
+              />
+              <SliderRow
+                label="Время обучения"
+                value={chatterSettings.steps}
+                min={300}
+                max={3000}
+                step={100}
+                format={(v) => `${v} шагов`}
+                onChange={(v) => setChatterSettings((s) => ({ ...s, steps: v }))}
+                disabled={chatterTraining}
+              />
+
+              <div className="actions-row">
+                {chatterTraining ? (
+                  <button className="btn btn--danger" onClick={stopChatterTraining}>
+                    <StopIcon /> Остановить обучение
+                  </button>
+                ) : (
+                  <button className="btn btn--primary" onClick={startChatterTraining} disabled={datasetState.status !== 'ready'}>
+                    <SparkIcon /> {chatterTrained ? 'Переобучить Болтунишку' : 'Обучить Болтунишку'}
+                  </button>
+                )}
+              </div>
+              {chatterProgress && (
+                <div className="chatter-progress" aria-live="polite">
+                  <div className="hud-chip">
+                    <span className="hud-chip__label">шаг</span>
+                    <span className="hud-chip__value">{chatterProgress.step}/{chatterProgress.steps}</span>
+                  </div>
+                  <div className="hud-chip">
+                    <span className="hud-chip__label">loss</span>
+                    <span className="hud-chip__value">{Number.isFinite(chatterProgress.loss) ? chatterProgress.loss.toFixed(4) : '…'}</span>
+                  </div>
+                  <div className="hud-chip">
+                    <span className="hud-chip__label">параметров</span>
+                    <span className="hud-chip__value">{chatterParams > 0 ? `${Math.round(chatterParams / 1000)}k` : '…'}</span>
+                  </div>
+                </div>
+              )}
+              <LossChart loss={chatterProgress && chatterProgress.step ? chatterProgress.loss : null} resetKey={chatterChartReset} />
+              <p className="settings-note">
+                Сеть: embedding → GRU({chatterSettings.units}) → softmax по символам. Обучается с нуля на вашем
+                устройстве; чем дольше — тем внятнее ответы (и тем сильнее она «запоминает» классику).
+              </p>
+            </div>
+          </div>
+        </section>
+
         {/* ===== Галерея ===== */}
         <section className="gallery" aria-label="Галерея работ">
           <div className="gallery__head">
@@ -923,6 +1288,8 @@ const EyeOpenIcon = () => (<svg {...iconProps} width={15} height={15}><path d="M
 const SoloIcon = () => (<svg {...iconProps} width={15} height={15}><circle cx="12" cy="12" r="7.5" /><circle cx="12" cy="12" r="3" /></svg>);
 const CloseIcon = () => (<svg {...iconProps}><path d="M6 6l12 12M18 6L6 18" /></svg>);
 const ArrowDownIcon = () => (<svg {...iconProps} width={13} height={13}><path d="M12 4v14m0 0l-4-4m4 4l4-4" /></svg>);
+const SendIcon = () => (<svg {...iconProps}><path d="M21 3L10.5 13.5" /><path d="M21 3l-7 18-3.5-8.5L2 9l19-6z" /></svg>);
+const DatasetIcon = () => (<svg {...iconProps} width={15} height={15}><ellipse cx="12" cy="5.6" rx="7.4" ry="2.7" /><path d="M4.6 5.6v12.8c0 1.5 3.3 2.7 7.4 2.7s7.4-1.2 7.4-2.7V5.6" /><path d="M4.6 12c0 1.5 3.3 2.7 7.4 2.7s7.4-1.2 7.4-2.7" /></svg>);
 const EyeBadge = () => (
   <span className="eye-badge" aria-hidden="true">
     <svg viewBox="0 0 48 48" width="44" height="44" fill="none">

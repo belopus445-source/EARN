@@ -44,6 +44,14 @@ export default defineConfig({
               expiration: { maxAgeSeconds: 60 * 60 * 24 * 365, maxEntries: 16 },
             },
           },
+          {
+            urlPattern: /\/datasets\/[^/]+\.(txt|json)$/,
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'chatter-dataset-v1',
+              expiration: { maxAgeSeconds: 60 * 60 * 24 * 365, maxEntries: 8 },
+            },
+          },
         ],
       },
     }),

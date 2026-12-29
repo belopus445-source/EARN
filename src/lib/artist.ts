@@ -77,6 +77,9 @@ const linspace = (a: number, b: number, n: number) => {
 };
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 
+/** Глобально уникальные имена переменных: tf.js не даёт переиспользовать имя даже после dispose */
+let artistInstanceCounter = 0;
+
 export class NewbornArtist {
   static async ensureBackend(): Promise<string> {
     try {
@@ -114,6 +117,7 @@ export class NewbornArtist {
 
   private stopRequested = false;
   private disposed = false;
+  private readonly instanceId = ++artistInstanceCounter;
   readonly lossHistory: number[] = [];
 
   constructor(source: HTMLCanvasElement, settings: ArtistSettings, grade: Grade = NEUTRAL_GRADE) {
@@ -212,18 +216,19 @@ export class NewbornArtist {
     for (let i = 0; i < this.settings.depth; i++) hiddenWidths.push(this.settings.width);
 
     let fanIn = F;
-    this.hidden = hiddenWidths.map((units) => {
+    const uid = this.instanceId;
+    this.hidden = hiddenWidths.map((units, i) => {
       const w = tf.variable(
         tf.randomNormal([fanIn, units], 0, Math.sqrt(2 / fanIn)),
         true,
-        'hidden_w',
+        `hidden_w_${uid}_${i}`,
       );
-      const b = tf.variable(tf.zeros([units]), true, 'hidden_b');
+      const b = tf.variable(tf.zeros([units]), true, `hidden_b_${uid}_${i}`);
       fanIn = units;
       return { w, b };
     });
-    this.outW = tf.variable(tf.randomNormal([fanIn, 3], 0, 0.06), true, 'out_w');
-    this.outB = tf.variable(tf.zeros([3]), true, 'out_b');
+    this.outW = tf.variable(tf.randomNormal([fanIn, 3], 0, 0.06), true, `out_w_${uid}`);
+    this.outB = tf.variable(tf.zeros([3]), true, `out_b_${uid}`);
   }
 
   private encode(coords: tf.Tensor2D): tf.Tensor2D {
