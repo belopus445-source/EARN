@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#0a0812" />
+    <title>НейроХудожник — новорождённая нейросеть рисует вашу картинку</title>
+    <meta
+      name="description"
+      content="Вставьте своё изображение — и посмотрите, как новорождённая нейросеть шаг за шагом пытается запомнить и срисовать его. Тумблер включает «глаз»: визуальная нейросеть (ViT + GPT-2) описывает картинку художнику. Всё локально в браузере. Устанавливается как приложение, собирается в APK через GitHub Actions."
+    />
+    <meta name="application-name" content="НейроХудожник" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="НейроХудожник" />
+    <link rel="icon" type="image/png" href="./favicon.png" />
+    <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="НейроХудожник" />
+    <meta
+      property="og:description"
+      content="Новорождённая нейросеть пытается запомнить вашу картинку, а «глаз» описывает её художнику. Локально, без сервера, с живым графиком обучения."
+    />
+    <style>
+      html { background: #0a0812; }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

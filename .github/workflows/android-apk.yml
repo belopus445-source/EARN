@@ -1,0 +1,74 @@
+name: Android APK
+
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-apk:
+    name: Сборка APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Установка зависимостей
+        # ignore-scripts: onnxruntime-node (транзитивная зависимость transformers.js для Node)
+        # тянет нативные бинарники из GitHub Releases — в браузере они не нужны.
+        run: npm ci --ignore-scripts
+
+      - name: Сборка веб-приложения (PWA)
+        run: npm run build
+
+      - name: Capacitor sync
+        run: npx cap sync android
+
+      - name: Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Лицензии Android SDK
+        run: yes | sdkmanager --licenses >/dev/null 2>&1 || true
+
+      - name: Сборка debug APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon --stacktrace
+
+      - name: Загрузка APK как артефакт
+        uses: actions/upload-artifact@v4
+        with:
+          name: neuroartist-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Прикрепить APK к GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk "NeuroArtist-${GITHUB_REF_NAME}.apk"
+          gh release create "$GITHUB_REF_NAME" "NeuroArtist-${GITHUB_REF_NAME}.apk" \
+            --title "НейроХудожник ${GITHUB_REF_NAME}" \
+            --notes "Android APK (debug-сборка): скачайте файл ниже, разрешите установку из неизвестных источников и установите. Приложение работает полностью офлайн; модель «глаза» (~350 МБ) скачивается один раз из приложения." \
+            --verify-tag \
+          || gh release upload "$GITHUB_REF_NAME" "NeuroArtist-${GITHUB_REF_NAME}.apk" --clobber
