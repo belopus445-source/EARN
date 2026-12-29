@@ -413,7 +413,6 @@ export default function App() {
   }, []);
 
   const training = status === 'training';
-  const progressPct = progress && progress.steps > 0 ? Math.min(100, ((progress.step / progress.steps) * 100)) : 0;
   const visionProgressPct = visionState.status === 'downloading' ? Math.min(100, (visionState.progress.aggregateRatio || 0) * 100) : null;
 
   return (
@@ -555,9 +554,6 @@ export default function App() {
                       <div className="hud-chip">
                         <span className="hud-chip__label">loss</span>
                         <span className="hud-chip__value">{Number.isFinite(progress.loss) ? progress.loss.toFixed(5) : '…'}</span>
-                      </div>
-                      <div className="hud-progress" aria-hidden="true">
-                        <div className="hud-progress__bar" style={{ width: `${progressPct}%` }} />
                       </div>
                     </div>
                   )}

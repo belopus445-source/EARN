@@ -266,9 +266,6 @@ button { font-family: inherit; }
 }
 .hud-chip__label { font-size: 0.58rem; text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted); }
 .hud-chip__value { font-variant-numeric: tabular-nums; font-weight: 700; font-size: 0.82rem; color: var(--cyan-soft); }
-.hud-progress { position: absolute; top: calc(100% + 0px); }
-.hud-progress { display: none; } /* прогресс рисуем нижней линией compare-обёртки */
-.hud-progress__bar { height: 100%; background: var(--grad); }
 
 /* --- Loss chart --- */
 .loss-chart { position: relative; margin-top: 12px; height: 92px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: rgba(6, 5, 16, 0.55); padding: 6px 10px 8px; }
