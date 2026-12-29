@@ -52,7 +52,8 @@
         "nsis",
         "portable"
       ],
-      "icon": "public/icon-512.png"
+      "icon": "public/icon-512.png",
+      "compression": "maximum"
     },
     "nsis": {
       "oneClick": false,
@@ -60,8 +61,7 @@
       "allowToChangeInstallationDirectory": true,
       "shortcutName": "НейроХудожник",
       "artifactName": "NeuroArtist-${version}-Setup.exe",
-      "uninstallDisplayName": "НейроХудожник",
-      "compression": "maximum"
+      "uninstallDisplayName": "НейроХудожник"
     },
     "portable": {
       "artifactName": "NeuroArtist-${version}-Portable.exe"
