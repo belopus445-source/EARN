@@ -60,10 +60,16 @@
       "allowToChangeInstallationDirectory": true,
       "shortcutName": "НейроХудожник",
       "artifactName": "NeuroArtist-${version}-Setup.exe",
-      "uninstallDisplayName": "НейроХудожник"
+      "uninstallDisplayName": "НейроХудожник",
+      "compression": "maximum"
     },
     "portable": {
       "artifactName": "NeuroArtist-${version}-Portable.exe"
-    }
+    },
+    "electronLanguages": [
+      "ru",
+      "en-US"
+    ],
+    "compression": "maximum"
   }
 }
