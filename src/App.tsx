@@ -217,6 +217,7 @@ export default function App() {
       disposeArtist();
       setStatus('training');
       setHasResult(false);
+      setProgress(null);
       setCaption(null);
       setDirective(null);
 
@@ -226,6 +227,7 @@ export default function App() {
       );
       if (!blob) {
         setToast('Не удалось прочитать изображение для глаза.');
+        setStatus('error');
         return;
       }
       const text = await eye.caption(blob);
