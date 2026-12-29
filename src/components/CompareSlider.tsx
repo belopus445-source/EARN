@@ -10,10 +10,12 @@ interface CompareSliderProps {
   /** показано ли готовое изображение (есть хотя бы один preview) */
   hasResult: boolean;
   training: boolean;
+  /** живой режим: время обучения — показываем только рисунок, без разделителя */
+  live?: boolean;
 }
 
-/** «До / После» с перетаскиваемым разделителем */
-export default function CompareSlider({ sourceUrl, width, height, resultRef, hasResult, training }: CompareSliderProps) {
+/** «До / После» с перетаскиваемым разделителем; во время обучения — живое превью рисунка */
+export default function CompareSlider({ sourceUrl, width, height, resultRef, hasResult, training, live = false }: CompareSliderProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState(0.5);
   const [dragging, setDragging] = useState(false);
@@ -48,12 +50,12 @@ export default function CompareSlider({ sourceUrl, width, height, resultRef, has
   return (
     <div
       ref={containerRef}
-      className={`compare ${dragging ? 'is-dragging' : ''}`}
+      className={`compare ${dragging ? 'is-dragging' : ''} ${live ? 'is-live' : ''}`}
       style={style}
-      onPointerDown={onPointerDown}
-      onPointerMove={onPointerMove}
-      onPointerUp={onPointerUp}
-      onPointerCancel={onPointerUp}
+      onPointerDown={live ? undefined : onPointerDown}
+      onPointerMove={live ? undefined : onPointerMove}
+      onPointerUp={live ? undefined : onPointerUp}
+      onPointerCancel={live ? undefined : onPointerUp}
       role="slider"
       aria-label="Сравнение исходного изображения и рисунка нейросети"
       aria-valuemin={0}
@@ -68,8 +70,8 @@ export default function CompareSlider({ sourceUrl, width, height, resultRef, has
       {/* Слой «после» — canvas художника (низ) */}
       <canvas ref={resultRef} className="compare__result" width={width} height={height} />
 
-      {/* Слой «до» — исходник, подрезан справа */}
-      {sourceUrl && (
+      {/* Слой «до» — исходник, подрезан справа (скрыт в живом режиме) */}
+      {sourceUrl && !live && (
         <img
           src={sourceUrl}
           alt="Исходное изображение"
@@ -79,18 +81,26 @@ export default function CompareSlider({ sourceUrl, width, height, resultRef, has
         />
       )}
 
-      {/* Разделитель */}
-      <div className="compare__divider" style={{ left: `${pos * 100}%` }}>
-        <div className="compare__handle" aria-hidden="true">
-          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M9 6l-5 6 5 6" />
-            <path d="M15 6l5 6-5 6" />
-          </svg>
+      {/* Разделитель — только после обучения */}
+      {!live && (
+        <div className="compare__divider" style={{ left: `${pos * 100}%` }}>
+          <div className="compare__handle" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M9 6l-5 6 5 6" />
+              <path d="M15 6l5 6-5 6" />
+            </svg>
+          </div>
         </div>
-      </div>
+      )}
 
-      <span className="compare__tag compare__tag--before">До</span>
-      <span className="compare__tag compare__tag--after">Нейросеть</span>
+      {live && (
+        <span className="compare__live" aria-hidden="true">
+          <span className="live-dot" /> LIVE
+        </span>
+      )}
+
+      {!live && <span className="compare__tag compare__tag--before">До</span>}
+      {!live && <span className="compare__tag compare__tag--after">Нейросеть</span>}
 
       {!hasResult && (
         <div className="compare__placeholder">
@@ -113,7 +123,7 @@ export default function CompareSlider({ sourceUrl, width, height, resultRef, has
         </div>
       )}
 
-      {!touched && hasResult && <div className="compare__hint">Тяните разделитель</div>}
+      {!touched && hasResult && !live && <div className="compare__hint">Тяните разделитель</div>}
     </div>
   );
 }

@@ -52,16 +52,17 @@ export interface TrainProgress {
 }
 
 export interface TrainResult {
-  canvas: HTMLCanvasElement;
+  canvas: AnyCanvas;
   stoppedEarly: boolean;
   history: number[];
   width: number;
   height: number;
 }
 
+export type { AnyCanvas };
 export interface TrainCallbacks {
   onProgress?: (p: TrainProgress) => void;
-  onPreview?: (canvas: HTMLCanvasElement) => void;
+  onPreview?: (canvas: AnyCanvas) => void;
   shouldStop?: () => boolean;
 }
 
@@ -76,6 +77,21 @@ const linspace = (a: number, b: number, n: number) => {
   return out;
 };
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
+
+/** Canvas работает и в главном потоке (HTMLCanvasElement), и в Web Worker'е (OffscreenCanvas) */
+type AnyCanvas = HTMLCanvasElement | OffscreenCanvas;
+type AnyCtx = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+
+function makeCanvas(width: number, height: number): AnyCanvas {
+  if (typeof OffscreenCanvas !== 'undefined') return new OffscreenCanvas(width, height);
+  const cv = document.createElement('canvas');
+  cv.width = width;
+  cv.height = height;
+  return cv;
+}
+function ctx2d(canvas: AnyCanvas): AnyCtx {
+  return canvas.getContext('2d') as AnyCtx;
+}
 
 /** Глобально уникальные имена переменных: tf.js не даёт переиспользовать имя даже после dispose */
 let artistInstanceCounter = 0;
@@ -100,7 +116,7 @@ export class NewbornArtist {
     }
   }
 
-  private source: HTMLCanvasElement;
+  private source: HTMLCanvasElement | HTMLImageElement | ImageBitmap;
   private settings: ArtistSettings;
   private grade: Grade;
 
@@ -120,7 +136,7 @@ export class NewbornArtist {
   private readonly instanceId = ++artistInstanceCounter;
   readonly lossHistory: number[] = [];
 
-  constructor(source: HTMLCanvasElement, settings: ArtistSettings, grade: Grade = NEUTRAL_GRADE) {
+  constructor(source: HTMLCanvasElement | HTMLImageElement | ImageBitmap, settings: ArtistSettings, grade: Grade = NEUTRAL_GRADE) {
     this.source = source;
     this.settings = { ...settings };
     this.grade = { ...grade };
@@ -139,21 +155,18 @@ export class NewbornArtist {
     this.H = Math.max(16, Math.round(img.height * scale));
     const { W, H } = this;
 
-    const cv = document.createElement('canvas');
-    cv.width = W;
-    cv.height = H;
-    const ctx = cv.getContext('2d');
-    if (!ctx) throw new Error('Canvas 2D недоступен');
+    const cv = makeCanvas(W, H);
+    const ctx = ctx2d(cv);
     ctx.fillStyle = '#f7f4ec'; // «бумага» — на случай прозрачных PNG
     ctx.fillRect(0, 0, W, H);
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(img, 0, 0, W, H);
+    ctx.drawImage(img as CanvasImageSource, 0, 0, W, H);
     const imgData = ctx.getImageData(0, 0, W, H);
 
     const N = W * H;
     const raw = new Float32Array(N * 3);
-    for (let i = 0; i < N * 3; i++) raw[i] = imgData.data[(i / 3) * 4 + (i % 3)] / 255;
+    for (let i = 0; i < N * 3; i++) raw[i] = imgData.data[Math.floor(i / 3) * 4 + (i % 3)] / 255;
     const graded = applyGradeToPixels(raw, this.grade);
 
     // Координаты: x ∈ [-aspect, aspect], y ∈ [-1, 1], построчно (как пиксели)
@@ -281,7 +294,7 @@ export class NewbornArtist {
   }
 
   /** Рендер сети на произвольном масштабе (INR — непрерывная функция координат). */
-  private renderToCanvas(scale: number): HTMLCanvasElement {
+  private renderToCanvas(scale: number): AnyCanvas {
     const { W, H } = this;
     const w = Math.max(1, Math.round(W * scale));
     const h = Math.max(1, Math.round(H * scale));
@@ -302,10 +315,8 @@ export class NewbornArtist {
       const pred = this.forward(coords);
       return pred.arraySync() as number[][];
     });
-    const cv = document.createElement('canvas');
-    cv.width = w;
-    cv.height = h;
-    const ctx = cv.getContext('2d')!;
+    const cv = makeCanvas(w, h);
+    const ctx = ctx2d(cv);
     const imgData = ctx.createImageData(w, h);
     for (let i = 0; i < N; i++) {
       imgData.data[i * 4] = clamp01(pixels[i][0]) * 255;
@@ -324,14 +335,13 @@ export class NewbornArtist {
     const varList = this.variables();
     const cost = this.makeCost();
     const steps = this.settings.steps;
-    const previewEvery = Math.max(1, Math.floor(steps / 44));
+    const previewEvery = Math.max(1, Math.floor(steps / 60));
+    const previewScale = Math.min(1, 128 / Math.max(this.W, this.H));
     const shouldStop = callbacks.shouldStop ?? (() => false);
     let stoppedEarly = false;
 
     // Начальный «кадр из шума» — сразу показываем, что малыш только родился
-    if (callbacks.onPreview) {
-      callbacks.onPreview(this.renderToCanvas(1));
-    }
+    callbacks.onPreview?.(this.renderToCanvas(previewScale));
 
     for (let i = 0; i < steps; i++) {
       if (this.stopRequested || shouldStop()) {
@@ -348,7 +358,7 @@ export class NewbornArtist {
       }
       if (i % previewEvery === 0 || i === steps - 1) {
         callbacks.onProgress?.({ step: i + 1, steps, loss: lossValue });
-        callbacks.onPreview?.(this.renderToCanvas(1));
+        callbacks.onPreview?.(this.renderToCanvas(previewScale));
       }
     }
 

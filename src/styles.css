@@ -568,3 +568,15 @@ button { font-family: inherit; }
   .msg { max-width: 94%; }
   .chat__composer .icon-btn { flex: none; }
 }
+
+/* ============ Живой режим (LIVE) ============ */
+.compare.is-live { cursor: default; }
+.compare__live {
+  position: absolute; top: 12px; right: 12px; z-index: 6;
+  display: inline-flex; align-items: center; gap: 7px;
+  font-size: 0.7rem; font-weight: 800; letter-spacing: 0.14em; color: #fecdd3;
+  background: rgba(6, 5, 16, 0.72); border: 1px solid rgba(251, 113, 133, 0.45);
+  padding: 6px 12px; border-radius: 999px; backdrop-filter: blur(4px);
+}
+.live-dot { width: 8px; height: 8px; border-radius: 50%; background: #fb7185; box-shadow: 0 0 10px #fb7185; animation: live-blink 1s steps(2, start) infinite; }
+@keyframes live-blink { to { visibility: hidden; } }

@@ -8,10 +8,10 @@ import '@fontsource/inter/700.css';
 import './styles.css';
 
 import {
-  NewbornArtist,
   DEFAULT_ARTIST_SETTINGS,
   type ArtistSettings,
 } from './lib/artist';
+import type { ArtistWorkerIn, ArtistWorkerOut } from './lib/artistWorker';
 import { VisionEye, formatBytes, type VisionState } from './lib/vision';
 import { NEUTRAL_GRADE, parseCaptionToDirective, type Directive } from './lib/directives';
 import {
@@ -140,7 +140,7 @@ export default function App() {
   const [chatInput, setChatInput] = useState('');
   const [replyBusy, setReplyBusy] = useState(false);
 
-  const artistRef = useRef<NewbornArtist | null>(null);
+  const artistWorkerRef = useRef<Worker | null>(null);
   const chatterRef = useRef<NewbornChatter | null>(null);
   const chatterStopRef = useRef(false);
   const datasetLoadedRef = useRef(false);
@@ -336,20 +336,34 @@ export default function App() {
     }
   }, [chatInput, replyBusy, chatterTrained, chatterSettings, getChatter, pushMessage]);
 
-  // ---------- запуск обучения ----------
+  // ---------- запуск обучения (в Web Worker'е — без лагов) ----------
   const disposeArtist = useCallback(() => {
-    artistRef.current?.dispose();
-    artistRef.current = null;
+    try {
+      artistWorkerRef.current?.postMessage({ type: 'stop' } satisfies ArtistWorkerIn);
+    } catch {
+      /* воркер уже мёртв */
+    }
+    artistWorkerRef.current?.terminate();
+    artistWorkerRef.current = null;
   }, []);
 
-  const drawIntoResult = useCallback((rendered: HTMLCanvasElement) => {
+  const drawPreviewBitmap = useCallback((bitmap: ImageBitmap) => {
     const dest = resultCanvasRef.current;
-    if (!dest) return;
-    const ctx = dest.getContext('2d');
-    if (!ctx) return;
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(rendered, 0, 0, dest.width, dest.height);
+    const ctx = dest?.getContext('2d');
+    if (dest && ctx) {
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(bitmap, 0, 0, dest.width, dest.height);
+    }
+    bitmap.close();
+  }, []);
+
+  const bitmapToHtmlCanvas = useCallback((bitmap: ImageBitmap): HTMLCanvasElement => {
+    const cv = document.createElement('canvas');
+    cv.width = bitmap.width;
+    cv.height = bitmap.height;
+    cv.getContext('2d')!.drawImage(bitmap, 0, 0);
+    return cv;
   }, []);
 
   const runPipeline = useCallback(
@@ -358,40 +372,75 @@ export default function App() {
       stopRef.current = false;
       const session = ++sessionRef.current;
       const grade = m === 'vision' && dir ? dir.grade : NEUTRAL_GRADE;
-      const artist = new NewbornArtist(src.canvas, settings, grade);
-      artistRef.current = artist;
       setStatus('training');
       setHasResult(false);
       setProgress({ step: 0, steps: settings.steps, loss: NaN });
       setChartReset((c) => c + 1);
+
+      let bitmap: ImageBitmap;
       try {
-        const result = await artist.train({
-          shouldStop: () => stopRef.current || sessionRef.current !== session,
-          onProgress: (p) => {
-            if (sessionRef.current === session) setProgress(p);
-          },
-          onPreview: (cv) => {
-            if (sessionRef.current !== session) return;
-            drawIntoResult(cv);
-            setHasResult(true);
-          },
-        });
-        if (sessionRef.current !== session) return;
-        finalCanvasRef.current = result.canvas;
-        drawIntoResult(result.canvas);
-        setHasResult(true);
-        setStatus('done');
-        if (result.stoppedEarly) {
-          setToast('Обучение остановлено. Можно скачать то, что успело прорисоваться.');
-        }
+        bitmap = await createImageBitmap(src.canvas);
       } catch (err) {
-        if (sessionRef.current !== session) return;
         console.error(err);
         setStatus('error');
-        setToast(`Художник споткнулся: ${(err as Error)?.message ?? err}`);
+        setToast('Не удалось подготовить изображение для художника.');
+        return;
       }
+      if (sessionRef.current !== session) {
+        bitmap.close();
+        return;
+      }
+
+      const worker = new Worker(new URL('./lib/artistWorker.ts', import.meta.url), { type: 'module' });
+      artistWorkerRef.current = worker;
+
+      worker.onmessage = (event: MessageEvent<ArtistWorkerOut>) => {
+        const msg = event.data;
+        if (msg.id !== session) {
+          if ('bitmap' in msg && msg.bitmap) msg.bitmap.close();
+          return;
+        }
+        switch (msg.type) {
+          case 'progress':
+            setProgress({ step: msg.step, steps: msg.steps, loss: msg.loss });
+            return;
+          case 'preview':
+            drawPreviewBitmap(msg.bitmap);
+            setHasResult(true);
+            return;
+          case 'done': {
+            finalCanvasRef.current = bitmapToHtmlCanvas(msg.bitmap);
+            drawPreviewBitmap(msg.bitmap);
+            setHasResult(true);
+            setStatus('done');
+            if (msg.stoppedEarly) {
+              setToast('Обучение остановлено. Можно скачать то, что успело прорисоваться.');
+            }
+            worker.terminate();
+            if (artistWorkerRef.current === worker) artistWorkerRef.current = null;
+            return;
+          }
+          case 'error':
+            console.error(msg.message);
+            setStatus('error');
+            setToast(`Художник споткнулся: ${msg.message}`);
+            worker.terminate();
+            if (artistWorkerRef.current === worker) artistWorkerRef.current = null;
+            return;
+        }
+      };
+      worker.onerror = (event) => {
+        setStatus('error');
+        setToast(`Художник споткнулся: ${event.message || 'ошибка воркера'}`);
+        worker.terminate();
+        if (artistWorkerRef.current === worker) artistWorkerRef.current = null;
+      };
+      worker.postMessage(
+        { type: 'start', id: session, bitmap, settings, grade } satisfies ArtistWorkerIn,
+        [bitmap],
+      );
     },
-    [disposeArtist, drawIntoResult, settings],
+    [disposeArtist, drawPreviewBitmap, bitmapToHtmlCanvas, settings],
   );
 
   const describeAndDraw = useCallback(
@@ -415,7 +464,7 @@ export default function App() {
         return;
       }
       const text = await eye.caption(blob);
-      if (sourceRef.current !== src) return; // картинку успели поменять
+      if (sourceRef.current !== src || stopRef.current) return; // картинку сменили или нажали «Стоп»
 
       if (text.startsWith('Ошибка:')) {
         setVisionState({ status: 'error', message: text.replace(/^Ошибка:\s*/, '') });
@@ -520,6 +569,11 @@ export default function App() {
 
   const handleStop = useCallback(() => {
     stopRef.current = true;
+    try {
+      artistWorkerRef.current?.postMessage({ type: 'stop' } satisfies ArtistWorkerIn);
+    } catch {
+      /* воркер уже мёртв */
+    }
   }, []);
 
   const handleModeChange = useCallback(
@@ -731,6 +785,7 @@ export default function App() {
                     resultRef={resultCanvasRef}
                     hasResult={hasResult}
                     training={training}
+                    live={training}
                   />
                   {progress && training && (
                     <div className="stage__hud" aria-live="polite">
