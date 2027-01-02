@@ -1,0 +1,615 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#0b0d12">
+  <meta name="color-scheme" content="dark">
+  <title>NOVADROP — кейсы и мини-игры на Stars</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/styles.css">
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+  <div class="app-shell" id="app">
+    <header class="topbar">
+      <div class="brand">
+        <img src="/favicon.svg" alt="" class="brand-mark" width="34" height="34">
+        <div>
+          <div class="brand-name" id="brand-name">NOVADROP</div>
+          <button type="button" class="seed-chip" id="seed-chip" data-action="open-fairness" title="Commitment текущего server seed">
+            <span class="pulse-dot"></span><span id="seed-chip-text">seed …</span>
+          </button>
+        </div>
+      </div>
+      <div class="wallet-pill">
+        <button type="button" class="balance-btn" data-nav="profile" title="Баланс и выплаты">
+          <svg class="star-unit star-ico" viewBox="0 0 20 20" width="17" height="17" aria-hidden="true">
+            <defs><linearGradient id="hdr-star-g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe98a"/><stop offset="1" stop-color="#ffab1a"/></linearGradient></defs>
+            <path d="M10 1.6l2.5 5.2 5.7.8-4.1 4 1 5.7L10 14.6l-5.1 2.7 1-5.7-4.1-4 5.7-.8z" fill="url(#hdr-star-g)" stroke="#fff3c4" stroke-opacity=".55" stroke-width=".7" stroke-linejoin="round"/>
+          </svg>
+          <span class="balance-value" id="header-balance">0.00</span>
+        </button>
+        <button type="button" class="topup-btn" data-action="scroll-topup" aria-label="Пополнить за Stars">+</button>
+      </div>
+    </header>
+
+    <div id="dev-banner" class="dev-banner hidden"></div>
+    <div id="block-banner" class="block-banner hidden"></div>
+
+    <section class="ticker" aria-label="Живые дропы">
+      <span class="ticker-label"><span class="live-dot"></span>LIVE</span>
+      <div class="ticker-track" id="live-drops"><span class="muted small">Лента дропов загрузится после старта</span></div>
+    </section>
+
+    <main class="main-view">
+      <!-- CASES -->
+      <section class="view" id="view-cases" data-view="cases">
+        <article class="card daily-card">
+          <svg class="daily-visual" viewBox="0 0 140 120" aria-hidden="true">
+            <defs>
+              <linearGradient id="daily-gift-body" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#a78bfa"/><stop offset="1" stop-color="#5b21b6"/></linearGradient>
+              <linearGradient id="daily-gift-lid" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#67e8f9"/><stop offset="1" stop-color="#c4b5fd"/></linearGradient>
+            </defs>
+            <ellipse cx="76" cy="105" rx="38" ry="8" fill="#000" opacity=".35"/>
+            <path d="M76 18L86 46 76 98 66 46z" fill="#e9d5ff" opacity=".28"/>
+            <rect x="44" y="50" width="64" height="50" rx="11" fill="url(#daily-gift-body)" stroke="#ddd6fe" stroke-opacity=".45"/>
+            <rect x="39" y="40" width="74" height="18" rx="8" fill="url(#daily-gift-lid)" stroke="#fff" stroke-opacity=".5"/>
+            <rect x="70" y="40" width="12" height="60" rx="3" fill="#facc15" opacity=".92"/>
+            <path d="M76 39c-14-2-20-16-9-18 8-1 11 10 9 18zm0 0c14-2 20-16 9-18-8-1-11 10-9 18z" fill="none" stroke="#fde68a" stroke-width="4" stroke-linecap="round"/>
+            <circle cx="24" cy="30" r="2" fill="#67e8f9"/><circle cx="120" cy="24" r="2.5" fill="#facc15"/><circle cx="122" cy="76" r="1.8" fill="#c4b5fd"/>
+          </svg>
+          <div class="daily-head">
+            <div class="daily-copy">
+              <div class="eyebrow">Бесплатно · каждый день</div>
+              <h2 id="daily-title">Заряд Новы</h2>
+            </div>
+            <div class="streak-badge"><span id="daily-streak">0</span><small>дн. серии</small></div>
+          </div>
+          <div class="streak-row" id="streak-row"></div>
+          <p class="muted small" id="daily-hint">Открывай каждый день — серия повышает награду, день 7 даёт осколок и денежную часть.</p>
+          <div id="daily-shield-note" class="inline-note hidden"></div>
+          <button type="button" class="btn btn-primary btn-block btn-cta" id="daily-open-btn" data-action="open-daily">Загрузка…</button>
+        </article>
+
+        <div class="section-head">
+          <h2>Кейсы</h2>
+          <button type="button" class="link-btn" data-action="open-fairness">Шансы открыты · fair</button>
+        </div>
+        <div class="case-grid" id="case-grid"></div>
+
+        <article class="card">
+          <div class="section-head tight">
+            <h3>Инвентарь</h3>
+            <button type="button" class="btn btn-ghost btn-sm" id="craft-btn" data-action="craft">Собрать ключ</button>
+          </div>
+          <div class="inventory-list" id="inventory-list"></div>
+        </article>
+
+        <div class="section-head">
+          <h3>Мои открытия</h3>
+        </div>
+        <div class="compact-list" id="recent-cases"></div>
+      </section>
+
+      <!-- GAMES -->
+      <section class="view hidden" id="view-games" data-view="games">
+        <div class="game-switcher" role="tablist" aria-label="Выбор игры">
+          <button type="button" class="seg-btn game-tile gt-mines active" data-game-tab="mines">
+            <svg class="gt-art" viewBox="0 0 72 56" aria-hidden="true">
+              <defs><linearGradient id="gt-gem" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#a7f3d0"/><stop offset="1" stop-color="#10b981"/></linearGradient></defs>
+              <polygon points="36,8 54,26 36,50 18,26" fill="url(#gt-gem)" stroke="#d1fae5" stroke-opacity=".7"/>
+              <polyline points="18,26 54,26 36,50 36,8" fill="none" stroke="#fff" stroke-opacity=".45"/>
+              <circle cx="57" cy="13" r="3" fill="#b9f542"/>
+            </svg>
+            <span class="gt-name">Mines</span>
+            <span class="gt-tag">до 100×</span>
+          </button>
+          <button type="button" class="seg-btn game-tile gt-dice" data-game-tab="dice">
+            <svg class="gt-art" viewBox="0 0 72 56" aria-hidden="true">
+              <defs><linearGradient id="gt-comet" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#67e8f9"/><stop offset="1" stop-color="#6366f1"/></linearGradient></defs>
+              <path d="M8 42C20 42 24 14 48 14" fill="none" stroke="#67e8f9" stroke-width="5" stroke-linecap="round" opacity=".45"/>
+              <circle cx="48" cy="26" r="14" fill="url(#gt-comet)" stroke="#e0f2fe" stroke-opacity=".6"/>
+              <text x="48" y="31" text-anchor="middle" font-size="12" font-weight="800" fill="#fff">99</text>
+            </svg>
+            <span class="gt-name">Комета</span>
+            <span class="gt-tag">до 19.4×</span>
+          </button>
+          <button type="button" class="seg-btn game-tile gt-wheel" data-game-tab="wheel">
+            <svg class="gt-art" viewBox="0 0 72 56" aria-hidden="true">
+              <circle cx="36" cy="29" r="20" fill="#1e1b4b" stroke="#a78bfa" stroke-width="3"/>
+              <path d="M36 29V9A20 20 0 0 1 55 35z" fill="#f59e0b"/>
+              <path d="M36 29L16 23A20 20 0 0 1 36 9z" fill="#8b5cf6"/>
+              <path d="M36 29L24 46A20 20 0 0 1 16 23z" fill="#38bdf8"/>
+              <circle cx="36" cy="29" r="6" fill="#fff7ed"/>
+              <polygon points="36,3 31,12 41,12" fill="#b9f542"/>
+            </svg>
+            <span class="gt-name">Орбита</span>
+            <span class="gt-tag">до 11×</span>
+          </button>
+        </div>
+
+        <article class="card game-panel" id="game-mines" data-game-panel="mines">
+          <div class="game-head">
+            <div>
+              <h2>Mines 5×5</h2>
+              <p class="muted small">Собирай кристаллы и забирай выигрыш до мины.</p>
+            </div>
+            <span class="tag accent">RTP 97%</span>
+          </div>
+          <div class="bet-control">
+            <label class="bet-input-wrap" for="mines-bet">
+              <span>Ставка</span>
+              <span class="bet-input-line"><input type="number" id="mines-bet" inputmode="decimal" min="1" step="1" value="5"><b>⭐</b></span>
+            </label>
+            <div class="quick-bets" data-bet-for="mines-bet">
+              <button type="button" data-bet-op="half">½</button>
+              <button type="button" data-bet-op="double">×2</button>
+              <button type="button" data-bet-op="max">Макс</button>
+            </div>
+          </div>
+          <div class="field compact-field">
+            <span>Мины</span>
+            <div class="segmented small-seg" id="mines-count-seg">
+              <button type="button" class="seg-btn" data-mines-count="1">1</button>
+              <button type="button" class="seg-btn active" data-mines-count="3">3</button>
+              <button type="button" class="seg-btn" data-mines-count="5">5</button>
+              <button type="button" class="seg-btn" data-mines-count="10">10</button>
+            </div>
+          </div>
+          <div class="mines-stats">
+            <div><small>Множитель</small><strong id="mines-cur-mult">—</strong></div>
+            <div><small>Дальше</small><strong id="mines-next-mult">—</strong></div>
+            <div><small>На руки</small><strong id="mines-cur-pay" class="gold-text">—</strong></div>
+          </div>
+          <div class="mines-board-wrap">
+            <div class="mines-grid" id="mines-grid"></div>
+          </div>
+          <div class="row-gap game-cta-row">
+            <button type="button" class="btn btn-primary btn-cta grow" id="mines-start-btn" data-action="mines-start">Начать игру</button>
+            <button type="button" class="btn btn-gold btn-cta grow hidden" id="mines-cashout-btn" data-action="mines-cashout">Забрать</button>
+          </div>
+          <div class="muted small game-status" id="mines-status">Таймер партии — 15 минут.</div>
+          <details class="rules-details">
+            <summary>Правила и честность</summary>
+            <p>Множитель считается сервером по точной комбинаторике C(25,m)/C(25−k,m) с edge 3% и потолком 100×. Расклад определяется HMAC-SHA256 от опубликованного хэша server seed; при простое ≥1 открытой клетки сервер кэшаутит автоматически.</p>
+          </details>
+        </article>
+
+        <article class="card game-panel hidden" id="game-dice" data-game-panel="dice">
+          <div class="game-head">
+            <div>
+              <h2>Комета</h2>
+              <p class="muted small">Угадай сторону числа от 0 до 99.</p>
+            </div>
+            <span class="tag accent">RTP 97%</span>
+          </div>
+          <div class="dice-stage">
+            <div class="dice-readout">
+              <div class="dice-roll" id="dice-roll">—</div>
+              <div class="dice-outcome" id="dice-outcome">Настрой шанс и запусти</div>
+            </div>
+            <div class="dice-track" aria-hidden="true">
+              <div class="dice-zone lose" id="dice-zone-lose"></div>
+              <div class="dice-zone win" id="dice-zone-win"></div>
+              <div class="dice-marker" id="dice-marker"></div>
+            </div>
+          </div>
+          <div class="bet-control">
+            <label class="bet-input-wrap" for="dice-bet">
+              <span>Ставка</span>
+              <span class="bet-input-line"><input type="number" id="dice-bet" inputmode="decimal" min="1" step="1" value="5"><b>⭐</b></span>
+            </label>
+            <div class="quick-bets" data-bet-for="dice-bet">
+              <button type="button" data-bet-op="half">½</button>
+              <button type="button" data-bet-op="double">×2</button>
+              <button type="button" data-bet-op="max">Макс</button>
+            </div>
+          </div>
+          <div class="row-gap">
+            <div class="segmented grow" id="dice-dir-seg">
+              <button type="button" class="seg-btn active" data-dice-dir="under">Меньше</button>
+              <button type="button" class="seg-btn" data-dice-dir="over">Больше</button>
+            </div>
+            <label class="field chance-field">
+              <span>Шанс, %</span>
+              <input type="number" id="dice-chance-num" min="5" max="95" step="1" value="50">
+            </label>
+          </div>
+          <input type="range" id="dice-chance-range" min="5" max="95" step="1" value="50" aria-label="Шанс выигрыша">
+          <div class="mines-stats">
+            <div><small>Условие</small><strong id="dice-cond">&lt; 50</strong></div>
+            <div><small>Множитель</small><strong id="dice-mult">1.9400×</strong></div>
+            <div><small>Выигрыш</small><strong id="dice-pay" class="gold-text">9.70 ⭐</strong></div>
+          </div>
+          <button type="button" class="btn btn-primary btn-block btn-cta" id="dice-play-btn" data-action="dice-play">Запустить Комету</button>
+          <div class="history-chips" id="dice-history"></div>
+          <details class="rules-details">
+            <summary>Правила и честность</summary>
+            <p>«Меньше» выигрывает при roll &lt; chance, «больше» — при roll ≥ 100 − chance. Множитель = floor(100 × 9700 / chance) bps, число 0–99 выводится из HMAC-SHA256.</p>
+          </details>
+        </article>
+
+        <article class="card game-panel hidden" id="game-wheel" data-game-panel="wheel">
+          <div class="game-head">
+            <div>
+              <h2>Орбита</h2>
+              <p class="muted small">Три режима риска — от спокойного до ×11.</p>
+            </div>
+            <span class="tag warn" id="wheel-rtp">RTP 95.70%</span>
+          </div>
+          <div class="wheel-stage">
+            <div class="wheel-pointer"></div>
+            <div class="wheel-disc" id="wheel-disc">
+              <svg viewBox="0 0 200 200" id="wheel-svg" aria-label="Колесо Орбита"></svg>
+            </div>
+            <div class="wheel-hub" id="wheel-hub">×</div>
+          </div>
+          <div class="wheel-result" id="wheel-result">Выбери режим риска</div>
+          <div class="segmented" id="wheel-mode-seg">
+            <button type="button" class="seg-btn active" data-wheel-mode="calm">Спокойный</button>
+            <button type="button" class="seg-btn" data-wheel-mode="balanced">Баланс</button>
+            <button type="button" class="seg-btn" data-wheel-mode="degen">Волатильный</button>
+          </div>
+          <div class="bet-control">
+            <label class="bet-input-wrap" for="wheel-bet">
+              <span>Ставка</span>
+              <span class="bet-input-line"><input type="number" id="wheel-bet" inputmode="decimal" min="1" step="1" value="5"><b>⭐</b></span>
+            </label>
+            <div class="quick-bets" data-bet-for="wheel-bet">
+              <button type="button" data-bet-op="half">½</button>
+              <button type="button" data-bet-op="double">×2</button>
+              <button type="button" data-bet-op="max">Макс</button>
+            </div>
+          </div>
+          <div class="mines-stats" id="wheel-seg-summary"></div>
+          <button type="button" class="btn btn-primary btn-block btn-cta" id="wheel-play-btn" data-action="wheel-play">Крутить Орбиту</button>
+          <details class="rules-details">
+            <summary>Правила и честность</summary>
+            <p>Углы секторов пропорциональны весам (сумма 10 000 bps); выпавший сектор определяется HMAC-SHA256. RTP: Спокойный 95.70%, Баланс 96.90%, Волатильный 94.80%.</p>
+          </details>
+        </article>
+
+        <article class="card">
+          <div class="section-head tight"><h3>Последние раунды</h3><span class="muted small">нажми — детали / проверка</span></div>
+          <div class="compact-list" id="recent-rounds"></div>
+        </article>
+      </section>
+
+      <!-- BONUS -->
+      <section class="view hidden" id="view-bonus" data-view="bonus">
+        <article class="card" id="unlock-card">
+          <div class="section-head tight"><h3>Разблокировка выплат</h3><span class="tag" id="unlock-tag">—</span></div>
+          <div class="progress-bar"><div class="progress-fill" id="unlock-fill"></div></div>
+          <p class="muted small" id="unlock-text">Пополнение Stars: оборот 1× базы. Бонусы, задания, промо и ежедневный кейс: оборот 3× начисления. Обычные выигрыши оборота не добавляют.</p>
+        </article>
+
+        <div class="section-head"><h2>Задания</h2></div>
+        <div class="task-list" id="task-list"></div>
+
+        <article class="card">
+          <h3>Промокод</h3>
+          <form id="promo-form" class="row-gap">
+            <input type="text" id="promo-input" class="grow" placeholder="NOVA2026" maxlength="24" autocomplete="off" autocapitalize="characters">
+            <button type="submit" class="btn btn-primary" id="promo-btn">Активировать</button>
+          </form>
+        </article>
+
+        <article class="card ref-card">
+          <div class="section-head tight"><h3>Реферальная орбита</h3><span class="tag accent">+5%</span></div>
+          <p class="muted small"><b class="gold-text">+3 ⭐</b> за активного друга и <b class="gold-text">+5%</b> с его пополнений Stars.</p>
+          <details class="rules-details">
+            <summary>Условия начисления</summary>
+            <p>Друг считается активным после 10 ⭐ оборота. Бонусы начисляются с оборотом 3×. Привязка возможна один раз в первые 7 дней до первой ставки/депозита; self-ref и взаимные пары A↔B отклоняются.</p>
+          </details>
+          <div class="ref-stats">
+            <div><strong id="ref-count">0</strong><small>перешли</small></div>
+            <div><strong id="ref-active">0</strong><small>активны</small></div>
+            <div><strong id="ref-earned">0 ⭐</strong><small>заработано</small></div>
+          </div>
+          <div class="ref-link-box" id="ref-link">—</div>
+          <div class="row-gap">
+            <button type="button" class="btn btn-secondary grow" data-action="copy-ref">Скопировать</button>
+            <button type="button" class="btn btn-primary grow" data-action="share-ref">Поделиться</button>
+          </div>
+        </article>
+      </section>
+
+      <!-- TOP -->
+      <section class="view hidden" id="view-top" data-view="top">
+        <div class="segmented" id="lb-seg">
+          <button type="button" class="seg-btn active" data-board="wins">Крупный выигрыш</button>
+          <button type="button" class="seg-btn" data-board="wager">Оборот</button>
+          <button type="button" class="seg-btn" data-board="refs">Рефералы</button>
+        </div>
+        <article class="card">
+          <div class="lb-list" id="lb-list"></div>
+          <div class="lb-me" id="lb-me">—</div>
+        </article>
+      </section>
+
+      <!-- PROFILE -->
+      <section class="view hidden" id="view-profile" data-view="profile">
+        <article class="card">
+          <div class="profile-head">
+            <div>
+              <div class="eyebrow">Пилот</div>
+              <h2 id="profile-name">—</h2>
+              <div class="muted small" id="profile-id">—</div>
+            </div>
+          </div>
+          <div class="stat-grid" id="profile-stats"></div>
+        </article>
+
+        <article class="card" id="topup-card">
+          <div class="section-head tight"><h3>Пополнить баланс</h3><span class="tag accent">Telegram Stars</span></div>
+          <p class="muted small">Оплата в пару тапов внутри Telegram — зачисление автоматически.</p>
+          <div class="pack-grid" id="pack-grid"></div>
+        </article>
+
+        <article class="card" id="payout-card">
+          <div class="section-head tight"><h3>Выплата</h3><span class="tag" id="payout-tag">проверка</span></div>
+          <div class="inline-note" id="payout-note"></div>
+          <form id="payout-form">
+            <div class="segmented small-seg" id="payout-method-seg">
+              <button type="button" class="seg-btn active" data-payout-method="ton">TON-кошелёк</button>
+              <button type="button" class="seg-btn" data-payout-method="manual">Telegram @username</button>
+            </div>
+            <div class="bet-row">
+              <label class="field grow">
+                <span>Сумма списания, ⭐</span>
+                <input type="number" id="payout-amount" min="25" step="1" value="25" inputmode="decimal">
+              </label>
+              <button type="button" class="btn btn-ghost" data-action="payout-max">Макс</button>
+            </div>
+            <div class="quote-line" id="payout-quote">Комиссия 2% (мин. 1 ⭐)</div>
+            <label class="field">
+              <span id="payout-dest-label">TON-адрес (UQ… / EQ… / 0:…)</span>
+              <input type="text" id="payout-dest" placeholder="UQ…" maxlength="96" autocomplete="off">
+            </label>
+            <button type="submit" class="btn btn-gold btn-block" id="payout-submit">Создать заявку</button>
+          </form>
+          <div id="pending-payout-box"></div>
+          <div class="compact-list" id="payout-history"></div>
+          <details class="rules-details">
+            <summary>Как проходит выплата</summary>
+            <p>Bot API не переводит Stars произвольному пользователю напрямую: сумма замораживается (hold), оператор отправляет внешний перевод и подтверждает заявку с tx-референсом. Возврат конкретного Stars-пополнения выполняется через refundStarPayment.</p>
+          </details>
+        </article>
+
+        <article class="card" id="fairness-card">
+          <div class="section-head tight"><h3>Честность · Provably Fair</h3><button type="button" class="btn btn-ghost btn-sm" data-action="refresh-fairness">Обновить</button></div>
+          <div class="field">
+            <span>Active server seed commitment (SHA-256)</span>
+            <code class="hash-box" id="fair-active-hash">—</code>
+          </div>
+          <form id="seed-form" class="row-gap">
+            <input type="text" id="client-seed-input" class="grow" minlength="6" maxlength="48" placeholder="client seed (6–48)">
+            <button type="submit" class="btn btn-secondary">Сменить</button>
+          </form>
+          <div class="muted small" id="fair-nonce">nonce: —</div>
+          <details class="details-box">
+            <summary>Раскрытые server seed'ы (<span id="revealed-count">0</span>)</summary>
+            <div id="revealed-seeds"></div>
+          </details>
+          <details class="details-box">
+            <summary>Алгоритм и проверка раунда</summary>
+            <div class="algo-box" id="algo-box"></div>
+            <form id="verify-form" class="verify-form">
+              <div class="row-gap">
+                <select id="verify-kind">
+                  <option value="round">Раунд</option>
+                  <option value="case">Кейс</option>
+                </select>
+                <input type="text" id="verify-id" class="grow mono" placeholder="id (32 hex)" maxlength="32">
+                <button type="submit" class="btn btn-secondary">Проверить</button>
+              </div>
+            </form>
+            <pre class="verify-out hidden" id="verify-out"></pre>
+          </details>
+        </article>
+
+        <article class="card">
+          <div class="section-head tight"><h3>Журнал кошелька</h3><button type="button" class="btn btn-ghost btn-sm" data-action="refresh-history">Обновить</button></div>
+          <div class="compact-list" id="ledger-list"></div>
+        </article>
+      </section>
+      <!-- ADMIN: shown only for settings.admin_ids; every /api/admin/* call is re-authorized on the server -->
+      <section class="view hidden" id="view-admin" data-view="admin">
+        <article class="card admin-hero">
+          <div class="section-head tight">
+            <div>
+              <div class="eyebrow">Оператор · <span id="admin-operator">—</span></div>
+              <h2>Админ-панель</h2>
+            </div>
+            <button type="button" class="btn btn-ghost btn-sm" data-action="admin-refresh">Обновить</button>
+          </div>
+          <div class="inline-note" id="admin-bot-note">Проверка прав оператора…</div>
+          <div class="stat-grid admin-kpis" id="admin-kpis"></div>
+        </article>
+
+        <div class="segmented small-seg admin-subseg" id="admin-sub-seg">
+          <button type="button" class="seg-btn active" data-admin-sub="payouts">Выплаты <span class="admin-count" id="admin-queue-count">0</span></button>
+          <button type="button" class="seg-btn" data-admin-sub="users">Игроки</button>
+          <button type="button" class="seg-btn" data-admin-sub="promos">Промо</button>
+          <button type="button" class="seg-btn" data-admin-sub="system">Система</button>
+        </div>
+
+        <div data-admin-panel="payouts">
+          <div class="segmented small-seg" id="admin-payout-filter">
+            <button type="button" class="seg-btn active" data-admin-pstatus="pending">Очередь</button>
+            <button type="button" class="seg-btn" data-admin-pstatus="approved">Выплачено</button>
+            <button type="button" class="seg-btn" data-admin-pstatus="rejected">Отклонено</button>
+            <button type="button" class="seg-btn" data-admin-pstatus="all">Все</button>
+          </div>
+          <p class="muted small">Подтверждение возможно только с референсом внешнего перевода (tx hash / № квитанции) и при нулевом chargeback-удержании игрока.</p>
+          <div class="compact-list" id="admin-payout-list"></div>
+        </div>
+
+        <div class="hidden" data-admin-panel="users">
+          <article class="card">
+            <div class="section-head tight">
+              <h3>Карточка игрока</h3>
+              <button type="button" class="btn btn-ghost btn-sm" data-action="admin-me">Мой ID</button>
+            </div>
+            <form id="admin-user-form" class="row-gap">
+              <label class="field grow">
+                <span>Telegram ID</span>
+                <input type="text" id="admin-tgid" inputmode="numeric" placeholder="123456789" maxlength="19" autocomplete="off">
+              </label>
+              <button type="submit" class="btn btn-primary" id="admin-user-find">Найти</button>
+            </form>
+            <div id="admin-user-card"><div class="empty-note">Введи числовой Telegram ID или открой игрока из очереди выплат.</div></div>
+          </article>
+
+          <article class="card hidden" id="admin-grant-card">
+            <div class="section-head tight"><h3>Начислить искры</h3><span class="tag">без оборота · audit</span></div>
+            <form id="admin-grant-form">
+              <label class="field">
+                <span>Сумма, ⭐ (от 1 до 10 000, шаг 0.01)</span>
+                <input type="text" id="admin-grant-amount" inputmode="decimal" placeholder="25 или 12.50" autocomplete="off">
+              </label>
+              <label class="field">
+                <span>Комментарий в audit log</span>
+                <input type="text" id="admin-grant-note" maxlength="200" placeholder="компенсация / конкурс / тест" autocomplete="off">
+              </label>
+              <button type="submit" class="btn btn-gold btn-block" id="admin-grant-submit">Начислить выбранному игроку</button>
+            </form>
+          </article>
+
+          <article class="card hidden" id="admin-block-card">
+            <div class="section-head tight"><h3>Доступ игрока</h3><span class="tag" id="admin-block-state">—</span></div>
+            <form id="admin-block-form">
+              <label class="field">
+                <span>Причина ограничения</span>
+                <input type="text" id="admin-block-reason" maxlength="240" placeholder="мультиаккаунт / сверка chargeback" autocomplete="off">
+              </label>
+              <button type="submit" class="btn btn-danger btn-block" id="admin-block-submit">Заблокировать</button>
+            </form>
+            <p class="muted small">ID из ADMIN_IDS заблокировать нельзя. Возврат hold при отклонении заявки работает и для заблокированного игрока.</p>
+          </article>
+        </div>
+
+        <div class="hidden" data-admin-panel="promos">
+          <article class="card">
+            <div class="section-head tight"><h3>Новый промокод</h3><span class="tag accent">оборот 3×</span></div>
+            <form id="admin-promo-form">
+              <div class="admin-two">
+                <label class="field">
+                  <span>Код (4–24: A–Z, 0–9)</span>
+                  <input type="text" id="ap-code" minlength="4" maxlength="24" placeholder="NOVA50" autocomplete="off">
+                </label>
+                <label class="field">
+                  <span>Награда, ⭐</span>
+                  <input type="text" id="ap-reward" inputmode="decimal" placeholder="5" autocomplete="off">
+                </label>
+              </div>
+              <div class="admin-two">
+                <label class="field">
+                  <span>Лимит активаций</span>
+                  <input type="number" id="ap-uses" min="1" max="100000" step="1" value="100">
+                </label>
+                <label class="field">
+                  <span>Мин. оборот игрока, ⭐</span>
+                  <input type="text" id="ap-min-wager" inputmode="decimal" value="0" autocomplete="off">
+                </label>
+              </div>
+              <label class="field">
+                <span>Срок жизни, часы (пусто — бессрочно, до 2160)</span>
+                <input type="number" id="ap-hours" min="1" max="2160" step="1" placeholder="72">
+              </label>
+              <button type="submit" class="btn btn-primary btn-block" id="ap-submit">Создать промокод</button>
+            </form>
+          </article>
+          <article class="card">
+            <div class="section-head tight"><h3>Промокоды</h3><button type="button" class="btn btn-ghost btn-sm" data-action="admin-promos-reload">Обновить</button></div>
+            <div class="compact-list" id="admin-promo-list"></div>
+          </article>
+        </div>
+
+        <div class="hidden" data-admin-panel="system">
+          <article class="card">
+            <div class="section-head tight"><h3>Показатели проекта</h3><span class="tag">SQL</span></div>
+            <div class="stat-grid" id="admin-sys-stats"></div>
+          </article>
+          <article class="card">
+            <div class="section-head tight"><h3>Server seed</h3><span class="tag accent" id="admin-seed-tag">—</span></div>
+            <code class="hash-box" id="admin-seed-hash">—</code>
+            <p class="muted small" id="admin-seed-note">—</p>
+            <button type="button" class="btn btn-secondary btn-block" data-action="admin-seed-rotate" id="admin-rotate-btn">Ротировать seed и раскрыть текущий</button>
+          </article>
+          <article class="card">
+            <div class="section-head tight"><h3>Возврат Stars</h3><span class="tag warn">refundStarPayment</span></div>
+            <form id="admin-refund-form">
+              <label class="field">
+                <span>telegram_payment_charge_id</span>
+                <input type="text" id="admin-charge-id" class="mono" maxlength="128" placeholder="из карточки игрока" autocomplete="off">
+              </label>
+              <button type="submit" class="btn btn-secondary btn-block" id="admin-refund-submit">Запросить возврат в Bot API</button>
+            </form>
+            <p class="muted small">Возврат уходит только на исходный Stars-платёж. Списание баланса или chargeback-удержание выполняет серверный обработчик refunded_payment.</p>
+          </article>
+          <article class="card">
+            <div class="section-head tight">
+              <h3>Audit log</h3>
+              <div class="row-gap no-mt">
+                <button type="button" class="btn btn-ghost btn-sm hidden" data-action="admin-audit-all" id="admin-audit-clear">Все записи</button>
+                <button type="button" class="btn btn-ghost btn-sm" data-action="admin-audit-reload">Обновить</button>
+              </div>
+            </div>
+            <div class="muted small" id="admin-audit-scope"></div>
+            <div class="compact-list" id="admin-audit-list"></div>
+          </article>
+        </div>
+      </section>
+    </main>
+
+    <nav class="bottom-nav" id="bottom-nav" aria-label="Разделы">
+      <button type="button" class="nav-btn active" data-nav="cases">
+        <svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 8.2L12 4l8.5 4.2v8.1L12 20.5l-8.5-4.2z"/><path d="M3.5 8.2L12 12.4l8.5-4.2M12 12.4v8.1M7.8 6.1l8.4 4.2"/></svg>
+        <span>Кейсы</span>
+      </button>
+      <button type="button" class="nav-btn" data-nav="games">
+        <svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="8" height="8" rx="2"/><rect x="13" y="5" width="8" height="8" rx="2"/><rect x="3" y="15" width="8" height="5" rx="2"/><path d="M17 14.5l1.2 2.3 2.6.4-1.9 1.8.4 2.5-2.3-1.2-2.3 1.2.4-2.5-1.9-1.8 2.6-.4z"/></svg>
+        <span>Игры</span>
+      </button>
+      <button type="button" class="nav-btn" data-nav="bonus">
+        <svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="9" width="17" height="11.5" rx="2.5"/><path d="M3.5 13h17M12 9v11.5M12 9c-3.5 0-5.5-4.5-2.5-5 2-.3 2.8 2.8 2.5 5zm0 0c3.5 0 5.5-4.5 2.5-5-2-.3-2.8 2.8-2.5 5z"/></svg>
+        <span>Бонусы</span>
+      </button>
+      <button type="button" class="nav-btn" data-nav="top">
+        <svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 20v-6h4v6M14 20V9h4v11M3.5 20h17M8.5 10.5L12 4l3.5 6.5"/></svg>
+        <span>Топ</span>
+      </button>
+      <button type="button" class="nav-btn" data-nav="profile">
+        <svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.2" r="3.7"/><path d="M4.8 20c.8-4 3.5-6.2 7.2-6.2s6.4 2.2 7.2 6.2"/></svg>
+        <span>Профиль</span>
+      </button>
+      <button type="button" class="nav-btn nav-admin hidden" id="admin-nav-btn" data-nav="admin">
+        <svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 3.5v2.2M12 18.3v2.2M3.5 12h2.2M18.3 12h2.2M6 6l1.6 1.6M16.4 16.4L18 18M18 6l-1.6 1.6M7.6 16.4L6 18"/></svg>
+        <span>Админ</span>
+      </button>
+    </nav>
+  </div>
+
+  <div class="modal-backdrop hidden" id="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="modal-sheet">
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <div class="modal-head">
+        <h3 id="modal-title">—</h3>
+        <button type="button" class="icon-btn" data-action="close-modal" aria-label="Закрыть">×</button>
+      </div>
+      <div id="modal-body"></div>
+    </div>
+  </div>
+
+  <div class="toast-stack" id="toasts" aria-live="polite"></div>
+
+  <div class="boot-error hidden" id="boot-error">
+    <h2>NOVADROP</h2>
+    <p id="boot-error-text">Не удалось связаться с сервером.</p>
+    <button type="button" class="btn btn-primary" data-action="retry-boot">Повторить</button>
+  </div>
+</body>
+</html>

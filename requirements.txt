@@ -1,0 +1,6 @@
+aiogram==3.19.0
+aiohttp==3.11.18
+SQLAlchemy==2.0.59
+aiosqlite==0.22.1
+pydantic==2.10.6
+tzdata==2026.6
